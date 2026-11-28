@@ -28,8 +28,9 @@ namespace runtime::actors
             break;
         }
         case Signals::CONFIGURATION_MISSING_SIG:
+        case Signals::PROVISIONING_RECONFIGURE_SIG:
         {
-            std::printf("[ProvisioningAO] Received CONFIGURATION_MISSING_SIG\n");
+            std::printf("[ProvisioningAO] Received provisioning request\n");
             status = tran(&ProvisioningAO::provisioning);
             break;
         }

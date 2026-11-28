@@ -1,7 +1,5 @@
 #include "runtime/composite_root/system_orchestrator/SystemOrchestrator.hh"
 
-#include <esp_log.h>
-
 namespace runtime::composite_root
 {
     namespace
@@ -18,12 +16,16 @@ namespace runtime::composite_root
     {
     }
 
-    std::expected<void, SystemOrchestratorErrorStatus> SystemOrchestrator::orchestrate()
+    [[nodiscard]] std::expected<void, SystemOrchestratorErrorStatus>
+    SystemOrchestrator::orchestrate()
     {
-        provisioningAO_.start();
         displayAO_.start();
-
+        provisioningAO_.start();
         systemAO_.start();
-        return std::expected<void, SystemOrchestratorErrorStatus>();
+
+        auto *const loadReqEvt = Q_NEW(QP::QEvt, static_cast<QP::QSignal>(runtime::actors::Signals::CONFIG_LOAD_REQ_SIG));
+        systemAO_.post(*loadReqEvt);
+
+        return {};
     }
 }

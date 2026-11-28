@@ -1,25 +1,8 @@
 #include <runtime/composite_root/app/App.hh>
 #include <cstdio>
+#include <cstdint>
 #include <qpcpp.hpp>
 
-namespace QP
-{
-    void QF::onStartup()
-    {
-        // ESP_LOGI("QP", "QF started");
-    }
-
-    void QF::onCleanup() {}
-} // namespace QP
-
-extern "C" Q_NORETURN Q_onAssert(char_t const *const module, int_t location)
-{
-    fprintf(stderr, "\n!!! QP ASSERTION FAILED !!!\n");
-    fprintf(stderr, "Module: %s\n", module);
-    fprintf(stderr, "Location: %d\n\n", location);
-    fflush(stderr);
-    abort();
-}
 
 namespace runtime::composite_root
 {

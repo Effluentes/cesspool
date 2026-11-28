@@ -1,7 +1,9 @@
 #pragma once
 
-#include <human_machine_interface/display/interface/Display.hh>
+#include <cstdint>
 #include <qpcpp.hpp>
+#include <runtime/actors/common/Signals.hh>
+#include <human_machine_interface/display/interface/Display.hh>
 
 namespace runtime::actors
 {
@@ -12,13 +14,28 @@ namespace runtime::actors
 
         DisplayAO(DisplayAO const &) = delete;
         DisplayAO &operator=(DisplayAO const &) = delete;
+        DisplayAO(DisplayAO &&) = delete;
+        DisplayAO &operator=(DisplayAO &&) = delete;
 
     private:
-        human_machine_interface::interface::Display &display_;
-
         Q_STATE_DECL(initial);
         Q_STATE_DECL(splash);
-        Q_STATE_DECL(menu);
+        Q_STATE_DECL(postSplash);
         Q_STATE_DECL(firstConfiguration);
+        Q_STATE_DECL(menu);
+        Q_STATE_DECL(sensors);
+        Q_STATE_DECL(settings);
+        Q_STATE_DECL(homeScreenSettings);
+        Q_STATE_DECL(home);
+
+        human_machine_interface::interface::Display &display_;
+        QP::QTimeEvt transitionTimer_;
+        QP::QTimeEvt inputTimer_;
+        human_machine_interface::interface::DisplayScreen homeScreen_{
+            human_machine_interface::interface::DisplayScreen::TANK_LEVEL};
+        std::uint8_t mainMenuSelection_{0U};
+        std::uint8_t settingsSelection_{0U};
+        std::uint8_t homeScreenSelection_{2U};
     };
+
 } // namespace runtime::actors
