@@ -68,6 +68,7 @@ namespace runtime::actors
 
         void raiseCriticalFault(FaultCode code, bool recoverable) noexcept;
         void notifyDisplayConfigReady() noexcept;
+        bool tryLoadAndActivateConfig(const char *successMsg, const char *failureMsg) noexcept;
 
         QP::QActive &provisioningAO_;
         configuration::interface::ConfigurationLoader &configurationLoader_;
