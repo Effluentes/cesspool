@@ -4,18 +4,19 @@
 #include <cstddef>
 #include <utility>
 #include <runtime/actors/common/Priority.hh>
-#include <configuration/configuration/interface/ConfigurationLoader.hh>
+#include <configuration/configuration/interface/ConfigurationStore.hh>
 #include <runtime/actors/provisioning_ao/ProvisioningAO.hh>
 #include <runtime/actors/display_ao/DisplayAO.hh>
 #include <expected>
 #include "runtime/composite_root/system_orchestrator/SystemOrchestratorErrorStatus.hh"
+
 namespace runtime::composite_root
 {
     class SystemOrchestrator
     {
     public:
         explicit SystemOrchestrator(
-            configuration::interface::ConfigurationLoader &configurationLoader,
+            configuration::interface::ConfigurationStore &configurationStore,
             human_machine_interface::interface::Display &display);
         std::expected<void, SystemOrchestratorErrorStatus> orchestrate();
 

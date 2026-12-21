@@ -16,10 +16,10 @@ namespace runtime::actors
 
     SystemAO::SystemAO(
         QP::QActive &provisioningAO,
-        configuration::interface::ConfigurationLoader &configurationLoader) noexcept
+        configuration::interface::ConfigurationStore &configStore) noexcept
         : QP::QActive(Q_STATE_CAST(&SystemAO::initial)),
           provisioningAO_(provisioningAO),
-          configurationLoader_(configurationLoader),
+          configStore_(configStore),
           retryTimer_(this, static_cast<QP::QSignal>(Signals::RETRY_TIMEOUT_SIG), 0U)
     {
     }
@@ -41,8 +41,8 @@ namespace runtime::actors
 
     bool SystemAO::tryLoadAndActivateConfig(const char *successMsg, const char *failureMsg) noexcept
     {
-        const auto configuration = configurationLoader_.loadConfiguration();
-        if (!configuration.has_value())
+        const auto configuration = configStore_.readConfiguration();
+        if (!configuration.has_value() || configuration->wifi.ssid.empty())
         {
             if (failureMsg != nullptr)
             {
@@ -171,10 +171,29 @@ namespace runtime::actors
         case Q_ENTRY_SIG:
         {
             std::printf("[SystemAO] State: FIRST_CONFIGURATION\n");
-            // TODO [Bluetooth provisioning]:
-            // provisioningAO_.POST(
-            //     Q_NEW(QP::QEvt, static_cast<QP::QSignal>(Signals::BLE_PROVISIONING_START_REQ_SIG)),
-            //     this);
+            // stub write configuration to nvs
+            configuration::Configuration config{};
+            if (const auto storedConfiguration = configStore_.readConfiguration();
+                storedConfiguration.has_value())
+            {
+                config.language = storedConfiguration->language;
+            }
+            config.wifi.ssid = "ssid";
+            config.wifi.password = "password";
+            configStore_.writeConfiguration(config);
+            if (!tryLoadAndActivateConfig(
+                    "[SystemAO] Initial configuration saved; starting system",
+                    "[SystemAO] Provisioning completed without a valid configuration"))
+            {
+                raiseCriticalFault(FaultCode::ProvisioningInvalidConfiguration, true);
+                return Q_HANDLED();
+            }
+            std::printf("[SystemAO] wifi ssid: %s\n", activeConfiguration_.wifi.ssid.c_str());
+            tran(&operational);
+            //  TODO [Bluetooth provisioning]:
+            //  provisioningAO_.POST(
+            //      Q_NEW(QP::QEvt, static_cast<QP::QSignal>(Signals::BLE_PROVISIONING_START_REQ_SIG)),
+            //      this);
             return Q_HANDLED();
         }
 

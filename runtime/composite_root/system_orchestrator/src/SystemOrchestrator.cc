@@ -8,11 +8,11 @@ namespace runtime::composite_root
     }
 
     SystemOrchestrator::SystemOrchestrator(
-        configuration::interface::ConfigurationLoader &configurationLoader,
+        configuration::interface::ConfigurationStore &configurationStore,
         human_machine_interface::interface::Display &display)
         : provisioningAO_(),
-          systemAO_(provisioningAO_.ao, configurationLoader),
-          displayAO_(display)
+          systemAO_(provisioningAO_.ao, configurationStore),
+          displayAO_(display, configurationStore)
     {
     }
 

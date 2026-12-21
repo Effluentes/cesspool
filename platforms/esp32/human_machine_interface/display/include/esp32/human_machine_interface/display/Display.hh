@@ -7,6 +7,7 @@ namespace esp32::human_machine_interface
 {
     using ::human_machine_interface::interface::DisplayScreen;
     using ::human_machine_interface::interface::DisplayInput;
+    using ::human_machine_interface::interface::DisplayContent;
 
     class Display : public ::human_machine_interface::interface::Display
     {
@@ -14,7 +15,10 @@ namespace esp32::human_machine_interface
         Display();
         ~Display() override;
 
-        void showScreen(DisplayScreen screen, std::uint8_t selectedItem = 0U) override;
+        void showScreen(
+            DisplayScreen screen,
+            DisplayContent const &content,
+            std::uint8_t selectedItem = 0U) override;
         DisplayInput readInput() override;
 
     private:
@@ -22,14 +26,15 @@ namespace esp32::human_machine_interface
         std::unique_ptr<Impl> impl_;
 
         void clearScreen();
-        void showErrorScreen();
-        void showSplashScreen();
-        void showPostSplashScreen();
-        void showMainMenuScreen(std::uint8_t selectedItem);
-        void showSensorsScreen();
-        void showSettingsScreen(std::uint8_t selectedItem);
-        void showHomeScreenSettings(std::uint8_t selectedItem);
-        void showTankLevelScreen();
-        void showFirstConfigurationScreen();
+        void showErrorScreen(DisplayContent const &content);
+        void showSplashScreen(DisplayContent const &content);
+        void showPostSplashScreen(DisplayContent const &content);
+        void showMainMenuScreen(DisplayContent const &content, std::uint8_t selectedItem);
+        void showSensorsScreen(DisplayContent const &content);
+        void showSettingsScreen(DisplayContent const &content, std::uint8_t selectedItem);
+        void showLanguageSettingsScreen(DisplayContent const &content, std::uint8_t selectedItem);
+        void showHomeScreenSettings(DisplayContent const &content, std::uint8_t selectedItem);
+        void showTankLevelScreen(DisplayContent const &content);
+        void showFirstConfigurationScreen(DisplayContent const &content);
     };
 }

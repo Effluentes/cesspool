@@ -4,7 +4,7 @@
 #include <type_traits>
 #include <qpcpp.hpp>
 #include <runtime/actors/common/Signals.hh>
-#include <configuration/configuration/interface/ConfigurationLoader.hh>
+#include <configuration/configuration/interface/ConfigurationStore.hh>
 
 namespace runtime::actors
 {
@@ -49,7 +49,7 @@ namespace runtime::actors
     public:
         SystemAO(
             QP::QActive &provisioningAO,
-            configuration::interface::ConfigurationLoader &configurationLoader) noexcept;
+            configuration::interface::ConfigurationStore &configStore) noexcept;
 
         SystemAO(SystemAO const &) = delete;
         SystemAO &operator=(SystemAO const &) = delete;
@@ -71,7 +71,7 @@ namespace runtime::actors
         bool tryLoadAndActivateConfig(const char *successMsg, const char *failureMsg) noexcept;
 
         QP::QActive &provisioningAO_;
-        configuration::interface::ConfigurationLoader &configurationLoader_;
+        configuration::interface::ConfigurationStore &configStore_;
         QP::QTimeEvt retryTimer_;
 
         configuration::Configuration activeConfiguration_{};

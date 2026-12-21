@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <esp_err.h>
 #include <driver/gpio.h>
+#include <span>
 #include <u8g2.h>
 #include <esp32_hw_i2c.h>
 
@@ -14,8 +15,14 @@ namespace
     constexpr gpio_num_t HOME_BUTTON_PIN = GPIO_NUM_26;
     constexpr gpio_num_t BACK_BUTTON_PIN = GPIO_NUM_27;
 
+    const char *textOrEmpty(const char *text)
+    {
+        return text != nullptr ? text : "";
+    }
+
     void drawCentered(u8g2_t &u8g2, const char *text, uint8_t y)
     {
+        text = textOrEmpty(text);
         const auto width = u8g2_GetStrWidth(&u8g2, text);
         u8g2_DrawStr(&u8g2, (128 - width) / 2, y, text);
     }
@@ -28,11 +35,44 @@ namespace
             u8g2_SetDrawColor(&u8g2, 0);
         }
 
-        u8g2_DrawStr(&u8g2, 2, y, text);
+        u8g2_DrawStr(&u8g2, 2, y, textOrEmpty(text));
 
         if (selected)
         {
             u8g2_SetDrawColor(&u8g2, 1);
+        }
+    }
+
+    void drawMenuItems(
+        u8g2_t &u8g2,
+        std::span<const char *const> items,
+        std::uint8_t selectedItem)
+    {
+        constexpr std::uint8_t VISIBLE_ITEM_COUNT = 4U;
+        constexpr std::uint8_t FIRST_ITEM_Y = 27U;
+        constexpr std::uint8_t ITEM_SPACING = 11U;
+        const auto itemCount = static_cast<std::uint8_t>(items.size());
+        if (itemCount == 0U)
+        {
+            return;
+        }
+
+        const auto boundedSelection = selectedItem < itemCount
+                                          ? selectedItem
+                                          : static_cast<std::uint8_t>(itemCount - 1U);
+        const auto firstVisibleItem = boundedSelection < VISIBLE_ITEM_COUNT
+                                          ? 0U
+                                          : static_cast<std::uint8_t>(boundedSelection - VISIBLE_ITEM_COUNT + 1U);
+        for (std::uint8_t row = 0U;
+             row < VISIBLE_ITEM_COUNT && firstVisibleItem + row < itemCount;
+             ++row)
+        {
+            const auto itemIndex = static_cast<std::uint8_t>(firstVisibleItem + row);
+            drawMenuItem(
+                u8g2,
+                items[itemIndex],
+                static_cast<std::uint8_t>(FIRST_ITEM_Y + row * ITEM_SPACING),
+                itemIndex == boundedSelection);
         }
     }
 
@@ -152,7 +192,10 @@ namespace esp32::human_machine_interface
 
     Display::~Display() = default;
 
-    void Display::showScreen(DisplayScreen screen, std::uint8_t selectedItem)
+    void Display::showScreen(
+        DisplayScreen screen,
+        DisplayContent const &content,
+        std::uint8_t selectedItem)
     {
         auto &u8g2 = impl_->u8g2;
         u8g2_ClearBuffer(&u8g2);
@@ -161,32 +204,55 @@ namespace esp32::human_machine_interface
         switch (screen)
         {
         case DisplayScreen::ERROR:
-            showErrorScreen();
+        {
+            showErrorScreen(content);
             break;
+        }
         case DisplayScreen::SPLASH:
-            showSplashScreen();
+        {
+            showSplashScreen(content);
             break;
+        }
         case DisplayScreen::POST_SPLASH:
-            showPostSplashScreen();
+        {
+            showPostSplashScreen(content);
             break;
+        }
         case DisplayScreen::MAIN_MENU:
-            showMainMenuScreen(selectedItem);
+        {
+            showMainMenuScreen(content, selectedItem);
             break;
+        }
         case DisplayScreen::SENSORS:
-            showSensorsScreen();
+        {
+            showSensorsScreen(content);
             break;
+        }
         case DisplayScreen::SETTINGS:
-            showSettingsScreen(selectedItem);
+        {
+            showSettingsScreen(content, selectedItem);
             break;
+        }
+        case DisplayScreen::LANGUAGE_SETTINGS:
+        {
+            showLanguageSettingsScreen(content, selectedItem);
+            break;
+        }
         case DisplayScreen::HOME_SCREEN_SETTINGS:
-            showHomeScreenSettings(selectedItem);
+        {
+            showHomeScreenSettings(content, selectedItem);
             break;
+        }
         case DisplayScreen::TANK_LEVEL:
-            showTankLevelScreen();
+        {
+            showTankLevelScreen(content);
             break;
+        }
         case DisplayScreen::FIRST_CONFIGURATION:
-            showFirstConfigurationScreen();
+        {
+            showFirstConfigurationScreen(content);
             break;
+        }
         }
 
         u8g2_SendBuffer(&u8g2);
@@ -204,76 +270,78 @@ namespace esp32::human_machine_interface
         u8g2_SendBuffer(&u8g2);
     }
 
-    void Display::showErrorScreen()
+    void Display::showErrorScreen(DisplayContent const &content)
     {
         auto &u8g2 = impl_->u8g2;
-        drawCentered(u8g2, "ERROR", 28);
-        drawCentered(u8g2, "Check system status", 44);
+        drawCentered(u8g2, content.title, 28);
+        drawCentered(u8g2, content.firstLine, 44);
     }
 
-    void Display::showSplashScreen()
+    void Display::showSplashScreen(DisplayContent const &content)
     {
         auto &u8g2 = impl_->u8g2;
-        drawCentered(u8g2, "CESSPOOL", 28);
-        drawCentered(u8g2, "Starting...", 44);
+        drawCentered(u8g2, content.title, 28);
+        drawCentered(u8g2, content.firstLine, 44);
     }
 
-    void Display::showPostSplashScreen()
+    void Display::showPostSplashScreen(DisplayContent const &content)
     {
         auto &u8g2 = impl_->u8g2;
-        drawCentered(u8g2, "CESSPOOL", 28);
-        drawCentered(u8g2, "System ready", 44);
+        drawCentered(u8g2, content.title, 28);
+        drawCentered(u8g2, content.firstLine, 44);
     }
 
-    void Display::showMainMenuScreen(std::uint8_t selectedItem)
+    void Display::showMainMenuScreen(DisplayContent const &content, std::uint8_t selectedItem)
     {
         auto &u8g2 = impl_->u8g2;
-        u8g2_DrawStr(&u8g2, 0, 12, "MAIN MENU");
+        u8g2_DrawStr(&u8g2, 0, 12, textOrEmpty(content.title));
         u8g2_DrawHLine(&u8g2, 0, 17, 128);
-        drawMenuItem(u8g2, "Sensors", 34, selectedItem == 0U);
-        drawMenuItem(u8g2, "Settings", 49, selectedItem == 1U);
+        drawMenuItems(u8g2, content.menuItems, selectedItem);
     }
 
-    void Display::showSensorsScreen()
+    void Display::showSensorsScreen(DisplayContent const &content)
     {
         auto &u8g2 = impl_->u8g2;
-        u8g2_DrawStr(&u8g2, 0, 12, "SENSORS");
+        u8g2_DrawStr(&u8g2, 0, 12, textOrEmpty(content.title));
         u8g2_DrawHLine(&u8g2, 0, 17, 128);
-        u8g2_DrawStr(&u8g2, 0, 32, "Slave readings");
-        u8g2_DrawStr(&u8g2, 0, 48, "No sensor data");
+        u8g2_DrawStr(&u8g2, 0, 32, textOrEmpty(content.firstLine));
+        u8g2_DrawStr(&u8g2, 0, 48, textOrEmpty(content.secondLine));
     }
 
-    void Display::showSettingsScreen(std::uint8_t selectedItem)
+    void Display::showSettingsScreen(DisplayContent const &content, std::uint8_t selectedItem)
     {
         auto &u8g2 = impl_->u8g2;
-        u8g2_DrawStr(&u8g2, 0, 12, "SETTINGS");
+        u8g2_DrawStr(&u8g2, 0, 12, textOrEmpty(content.title));
         u8g2_DrawHLine(&u8g2, 0, 17, 128);
-        drawMenuItem(u8g2, "Home screen", 27, selectedItem == 0U);
-        drawMenuItem(u8g2, "Reset", 38, selectedItem == 1U);
-        drawMenuItem(u8g2, "Factory reset", 49, selectedItem == 2U);
-        drawMenuItem(u8g2, "Update", 60, selectedItem == 3U);
+        drawMenuItems(u8g2, content.menuItems, selectedItem);
     }
 
-    void Display::showHomeScreenSettings(std::uint8_t selectedItem)
+    void Display::showLanguageSettingsScreen(DisplayContent const &content, std::uint8_t selectedItem)
     {
         auto &u8g2 = impl_->u8g2;
-        u8g2_DrawStr(&u8g2, 0, 12, "HOME SCREEN");
+        u8g2_DrawStr(&u8g2, 0, 12, textOrEmpty(content.title));
         u8g2_DrawHLine(&u8g2, 0, 17, 128);
-        drawMenuItem(u8g2, "Main menu", 27, selectedItem == 0U);
-        drawMenuItem(u8g2, "Sensors", 38, selectedItem == 1U);
-        drawMenuItem(u8g2, "Tank level", 49, selectedItem == 2U);
+        drawMenuItems(u8g2, content.menuItems, selectedItem);
     }
 
-    void Display::showTankLevelScreen()
+    void Display::showHomeScreenSettings(DisplayContent const &content, std::uint8_t selectedItem)
     {
         auto &u8g2 = impl_->u8g2;
-        u8g2_DrawStr(&u8g2, 0, 12, "TANK LEVEL");
+        u8g2_DrawStr(&u8g2, 0, 12, textOrEmpty(content.title));
         u8g2_DrawHLine(&u8g2, 0, 17, 128);
-        u8g2_DrawStr(&u8g2, 0, 36, "No sensor data");
+        drawMenuItems(u8g2, content.menuItems, selectedItem);
     }
 
-    void Display::showFirstConfigurationScreen()
+    void Display::showTankLevelScreen(DisplayContent const &content)
     {
-        drawCentered(impl_->u8g2, "CESSPOOL", 36);
+        auto &u8g2 = impl_->u8g2;
+        u8g2_DrawStr(&u8g2, 0, 12, textOrEmpty(content.title));
+        u8g2_DrawHLine(&u8g2, 0, 17, 128);
+        u8g2_DrawStr(&u8g2, 0, 36, textOrEmpty(content.firstLine));
+    }
+
+    void Display::showFirstConfigurationScreen(DisplayContent const &content)
+    {
+        drawCentered(impl_->u8g2, content.title, 36);
     }
 }

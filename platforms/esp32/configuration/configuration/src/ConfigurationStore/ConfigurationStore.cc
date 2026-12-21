@@ -1,0 +1,241 @@
+#include <esp32/configuration/configuration/ConfigurationStore/ConfigurationStore.hh>
+
+#include <esp_err.h>
+#include <nvs.h>
+#include <nvs_flash.h>
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <limits>
+#include <type_traits>
+#include <vector>
+
+namespace esp32::configuration
+{
+    namespace detail
+    {
+        inline constexpr char NVS_NAMESPACE[] = "config";
+        inline constexpr char WIFI_CONFIGURATION_KEY[] = "wifi";
+        inline constexpr char LANGUAGE_CONFIGURATION_KEY[] = "language";
+        inline constexpr std::uint32_t WIFI_CONFIGURATION_VERSION = 2U;
+
+        struct StoredWifiConfigurationHeader
+        {
+            std::uint32_t version;
+            std::size_t ssidLength;
+            std::size_t passwordLength;
+        };
+
+        static_assert(std::is_trivially_copyable_v<StoredWifiConfigurationHeader>);
+
+        esp_err_t initializeNvs() noexcept
+        {
+            static const esp_err_t result = nvs_flash_init();
+            return result;
+        }
+
+        class NvsHandle final
+        {
+        public:
+            NvsHandle() noexcept = default;
+            ~NvsHandle() noexcept
+            {
+                if (isOpen_)
+                {
+                    nvs_close(handle_);
+                }
+            }
+
+            NvsHandle(NvsHandle const &) = delete;
+            NvsHandle &operator=(NvsHandle const &) = delete;
+
+            esp_err_t open(char const *namespaceName, nvs_open_mode_t mode) noexcept
+            {
+                if (isOpen_)
+                {
+                    return ESP_ERR_INVALID_STATE;
+                }
+
+                nvs_handle_t rawHandle{};
+                const auto result = nvs_open(namespaceName, mode, &rawHandle);
+                if (result == ESP_OK)
+                {
+                    handle_ = rawHandle;
+                    isOpen_ = true;
+                }
+                return result;
+            }
+
+            [[nodiscard]] nvs_handle_t get() const noexcept { return handle_; }
+
+        private:
+            nvs_handle_t handle_{};
+            bool isOpen_{false};
+        };
+    } // namespace detail
+
+    namespace
+    {
+        struct NvsOpenResult
+        {
+            esp_err_t status;
+            bool initializationFailed;
+        };
+
+        NvsOpenResult openConfigurationNamespace(nvs_open_mode_t mode, detail::NvsHandle &handle) noexcept
+        {
+            const auto initResult = detail::initializeNvs();
+            if (initResult != ESP_OK)
+            {
+                return {initResult, true};
+            }
+
+            return {handle.open(detail::NVS_NAMESPACE, mode), false};
+        }
+
+        std::expected<void, ::configuration::interface::ConfigReaderError>
+        checkNvsReadResult(esp_err_t result) noexcept
+        {
+            using Error = ::configuration::interface::ConfigReaderError;
+
+            if (result == ESP_OK)
+            {
+                return {};
+            }
+            if (result == ESP_ERR_NVS_NOT_FOUND)
+            {
+                return std::unexpected(Error::CONFIGURATION_NOT_FOUND);
+            }
+            if (result == ESP_ERR_NVS_INVALID_LENGTH || result == ESP_ERR_NVS_TYPE_MISMATCH)
+            {
+                return std::unexpected(Error::INVALID_FORMAT);
+            }
+            return std::unexpected(Error::STORAGE_ERROR);
+        }
+    } // namespace
+
+    std::expected<::configuration::Configuration, ::configuration::interface::ConfigReaderError>
+    ConfigurationStore::readConfiguration()
+    {
+        using Error = ::configuration::interface::ConfigReaderError;
+        detail::NvsHandle handle{};
+        const auto openResult = openConfigurationNamespace(NVS_READONLY, handle);
+        if (!openResult.initializationFailed && openResult.status == ESP_ERR_NVS_NOT_FOUND)
+        {
+            return std::unexpected(Error::CONFIGURATION_NOT_FOUND);
+        }
+        if (openResult.status != ESP_OK)
+        {
+            return std::unexpected(Error::STORAGE_ERROR);
+        }
+        std::size_t storedSize = 0U;
+        auto readResult = nvs_get_blob(handle.get(), detail::WIFI_CONFIGURATION_KEY, nullptr, &storedSize);
+        if (auto result = checkNvsReadResult(readResult); !result)
+        {
+            return std::unexpected(result.error());
+        }
+
+        if (storedSize < sizeof(detail::StoredWifiConfigurationHeader))
+        {
+            return std::unexpected(Error::INVALID_FORMAT);
+        }
+
+        std::vector<char> storedData(storedSize);
+        auto actualSize = storedSize;
+        readResult = nvs_get_blob(handle.get(), detail::WIFI_CONFIGURATION_KEY, storedData.data(), &actualSize);
+        if (auto result = checkNvsReadResult(readResult); !result)
+        {
+            return std::unexpected(result.error());
+        }
+        if (actualSize != storedSize)
+        {
+            return std::unexpected(Error::INVALID_FORMAT);
+        }
+
+        detail::StoredWifiConfigurationHeader stored{};
+        std::memcpy(&stored, storedData.data(), sizeof(stored));
+        const auto payloadSize = storedSize - sizeof(stored);
+        if (stored.version != detail::WIFI_CONFIGURATION_VERSION ||
+            stored.ssidLength > payloadSize ||
+            stored.passwordLength != payloadSize - stored.ssidLength)
+        {
+            return std::unexpected(Error::INVALID_FORMAT);
+        }
+
+        std::uint8_t storedLanguage{};
+        const auto languageResult = nvs_get_u8(
+            handle.get(),
+            detail::LANGUAGE_CONFIGURATION_KEY,
+            &storedLanguage);
+        auto language = ::configuration::Language::english;
+        if (languageResult == ESP_OK)
+        {
+            if (storedLanguage >= static_cast<std::uint8_t>(::configuration::Language::count))
+            {
+                return std::unexpected(Error::INVALID_FORMAT);
+            }
+            language = static_cast<::configuration::Language>(storedLanguage);
+        }
+        else if (languageResult != ESP_ERR_NVS_NOT_FOUND)
+        {
+            return std::unexpected(languageResult == ESP_ERR_NVS_TYPE_MISMATCH
+                                       ? Error::INVALID_FORMAT
+                                       : Error::STORAGE_ERROR);
+        }
+
+        const auto *const credentials = storedData.data() + sizeof(stored);
+        ::configuration::Configuration configuration{};
+        configuration.language = language;
+        configuration.wifi.ssid.assign(credentials, stored.ssidLength);
+        configuration.wifi.password.assign(credentials + stored.ssidLength, stored.passwordLength);
+
+        return configuration;
+    }
+
+    std::expected<void, ::configuration::interface::ConfigWriterError> ConfigurationStore::writeConfiguration(
+        ::configuration::Configuration const &configuration)
+    {
+        using Error = ::configuration::interface::ConfigWriterError;
+        using detail::StoredWifiConfigurationHeader;
+
+        const auto &ssid = configuration.wifi.ssid;
+        const auto &password = configuration.wifi.password;
+
+        constexpr auto headerSize = sizeof(StoredWifiConfigurationHeader);
+        constexpr auto maxPayloadSize = std::numeric_limits<std::size_t>::max() - headerSize;
+        if (ssid.size() > maxPayloadSize || password.size() > maxPayloadSize - ssid.size())
+        {
+            return std::unexpected(Error::STORAGE_ERROR);
+        }
+
+        StoredWifiConfigurationHeader stored{
+            detail::WIFI_CONFIGURATION_VERSION,
+            ssid.size(),
+            password.size()};
+        std::vector<char> storedData(headerSize + ssid.size() + password.size());
+        std::memcpy(storedData.data(), &stored, headerSize);
+        auto *const credentials = storedData.data() + headerSize;
+        std::copy(ssid.begin(), ssid.end(), credentials);
+        std::copy(password.begin(), password.end(), credentials + ssid.size());
+
+        detail::NvsHandle handle{};
+        if (openConfigurationNamespace(NVS_READWRITE, handle).status != ESP_OK)
+        {
+            return std::unexpected(Error::STORAGE_ERROR);
+        }
+
+        if (nvs_set_blob(handle.get(), detail::WIFI_CONFIGURATION_KEY, storedData.data(), storedData.size()) != ESP_OK ||
+            nvs_set_u8(
+                handle.get(),
+                detail::LANGUAGE_CONFIGURATION_KEY,
+                static_cast<std::uint8_t>(configuration.language)) != ESP_OK ||
+            nvs_commit(handle.get()) != ESP_OK)
+        {
+            return std::unexpected(Error::STORAGE_ERROR);
+        }
+
+        return {};
+    }
+} // namespace esp32::configuration

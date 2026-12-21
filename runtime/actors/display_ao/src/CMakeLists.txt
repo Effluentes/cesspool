@@ -18,5 +18,6 @@ target_include_directories(
   PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/../include/)
 target_link_libraries(${NAME} PUBLIC
 human_machine_interface::display
+configuration::configuration
 actors::common
 qpcpp)

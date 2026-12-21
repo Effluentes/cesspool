@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <span>
 
 namespace human_machine_interface::interface
 {
@@ -12,6 +13,7 @@ namespace human_machine_interface::interface
         MAIN_MENU,
         SENSORS,
         SETTINGS,
+        LANGUAGE_SETTINGS,
         HOME_SCREEN_SETTINGS,
         TANK_LEVEL,
         FIRST_CONFIGURATION
@@ -27,12 +29,23 @@ namespace human_machine_interface::interface
         HOME
     };
 
+    struct DisplayContent
+    {
+        const char *title{};
+        const char *firstLine{};
+        const char *secondLine{};
+        std::span<const char *const> menuItems{};
+    };
+
     class Display
     {
     public:
         virtual ~Display() = default;
 
-        virtual void showScreen(DisplayScreen, std::uint8_t selectedItem = 0U) = 0;
+        virtual void showScreen(
+            DisplayScreen,
+            DisplayContent const &,
+            std::uint8_t selectedItem = 0U) = 0;
         virtual DisplayInput readInput() = 0;
     };
 }
