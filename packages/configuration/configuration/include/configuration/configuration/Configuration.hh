@@ -12,6 +12,16 @@ namespace configuration
         // Persisted numeric values: append new languages before count; do not reorder.
         count
     };
+
+    enum class ScreensaverScreen : std::uint8_t
+    {
+        disabled = 0,
+        sensors,
+        tank_level,
+        // Persisted values: append new options before count; do not reorder.
+        count
+    };
+
     struct WifiConfiguration
     {
         std::string ssid;
@@ -20,6 +30,7 @@ namespace configuration
     struct Configuration
     {
         Language language = Language::english;
+        ScreensaverScreen screensaverScreen = ScreensaverScreen::disabled;
         WifiConfiguration wifi;
     };
 }

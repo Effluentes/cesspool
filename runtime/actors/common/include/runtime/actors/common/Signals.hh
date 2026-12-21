@@ -45,6 +45,7 @@ namespace runtime::actors
         WIFI_RECOVERY_FAILED_SIG,
         NET_LINK_UP_SIG,
         NET_LINK_DOWN_SIG,
+        SCREENSAVER_TIMEOUT_SIG,
 
         MAX_SIG
     };

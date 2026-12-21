@@ -19,6 +19,7 @@ namespace esp32::configuration
         inline constexpr char NVS_NAMESPACE[] = "config";
         inline constexpr char WIFI_CONFIGURATION_KEY[] = "wifi";
         inline constexpr char LANGUAGE_CONFIGURATION_KEY[] = "language";
+        inline constexpr char SCREENSAVER_CONFIGURATION_KEY[] = "screensaver";
         inline constexpr std::uint32_t WIFI_CONFIGURATION_VERSION = 2U;
 
         struct StoredWifiConfigurationHeader
@@ -185,9 +186,32 @@ namespace esp32::configuration
                                        : Error::STORAGE_ERROR);
         }
 
+        std::uint8_t storedScreensaver{};
+        const auto screensaverResult = nvs_get_u8(
+            handle.get(),
+            detail::SCREENSAVER_CONFIGURATION_KEY,
+            &storedScreensaver);
+        auto screensaverScreen = ::configuration::ScreensaverScreen::disabled;
+        if (screensaverResult == ESP_OK)
+        {
+            if (storedScreensaver >=
+                static_cast<std::uint8_t>(::configuration::ScreensaverScreen::count))
+            {
+                return std::unexpected(Error::INVALID_FORMAT);
+            }
+            screensaverScreen = static_cast<::configuration::ScreensaverScreen>(storedScreensaver);
+        }
+        else if (screensaverResult != ESP_ERR_NVS_NOT_FOUND)
+        {
+            return std::unexpected(screensaverResult == ESP_ERR_NVS_TYPE_MISMATCH
+                                       ? Error::INVALID_FORMAT
+                                       : Error::STORAGE_ERROR);
+        }
+
         const auto *const credentials = storedData.data() + sizeof(stored);
         ::configuration::Configuration configuration{};
         configuration.language = language;
+        configuration.screensaverScreen = screensaverScreen;
         configuration.wifi.ssid.assign(credentials, stored.ssidLength);
         configuration.wifi.password.assign(credentials + stored.ssidLength, stored.passwordLength);
 
@@ -231,6 +255,10 @@ namespace esp32::configuration
                 handle.get(),
                 detail::LANGUAGE_CONFIGURATION_KEY,
                 static_cast<std::uint8_t>(configuration.language)) != ESP_OK ||
+            nvs_set_u8(
+                handle.get(),
+                detail::SCREENSAVER_CONFIGURATION_KEY,
+                static_cast<std::uint8_t>(configuration.screensaverScreen)) != ESP_OK ||
             nvs_commit(handle.get()) != ESP_OK)
         {
             return std::unexpected(Error::STORAGE_ERROR);

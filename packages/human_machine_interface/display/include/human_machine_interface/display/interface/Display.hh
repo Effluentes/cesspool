@@ -13,6 +13,7 @@ namespace human_machine_interface::interface
         MAIN_MENU,
         SENSORS,
         SETTINGS,
+        SCREENSAVER_SETTINGS,
         LANGUAGE_SETTINGS,
         HOME_SCREEN_SETTINGS,
         TANK_LEVEL,

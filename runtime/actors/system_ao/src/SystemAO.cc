@@ -177,10 +177,16 @@ namespace runtime::actors
                 storedConfiguration.has_value())
             {
                 config.language = storedConfiguration->language;
+                config.screensaverScreen = storedConfiguration->screensaverScreen;
             }
             config.wifi.ssid = "ssid";
             config.wifi.password = "password";
-            configStore_.writeConfiguration(config);
+            if (!configStore_.writeConfiguration(config).has_value())
+            {
+                std::printf("[SystemAO] Failed to save initial configuration\n");
+                raiseCriticalFault(FaultCode::ProvisioningInvalidConfiguration, true);
+                return Q_HANDLED();
+            }
             if (!tryLoadAndActivateConfig(
                     "[SystemAO] Initial configuration saved; starting system",
                     "[SystemAO] Provisioning completed without a valid configuration"))

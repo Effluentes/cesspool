@@ -233,6 +233,11 @@ namespace esp32::human_machine_interface
             showSettingsScreen(content, selectedItem);
             break;
         }
+        case DisplayScreen::SCREENSAVER_SETTINGS:
+        {
+            showSettingsScreen(content, selectedItem);
+            break;
+        }
         case DisplayScreen::LANGUAGE_SETTINGS:
         {
             showLanguageSettingsScreen(content, selectedItem);
