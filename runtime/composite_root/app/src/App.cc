@@ -6,11 +6,16 @@
 
 namespace runtime::composite_root
 {
-    App::App(SystemOrchestrator &orchestrator) : orchestrator_(orchestrator) {}
+    App::App(SystemOrchestrator &orchestrator)
+        : orchestrator_(orchestrator),
+          subscrSto_{},
+          poolSto_{}
+    {
+    }
     void App::run()
     {
         QP::QF::init();
-        QP::QF::psInit(subscrSto_.data(), subscrSto_.size());
+        QP::QF::psInit(subscrSto_.data(), static_cast<::enum_t>(subscrSto_.size()));
         QP::QF::poolInit(
             poolSto_.data(),
             poolSto_.size() * sizeof(runtime::actors::LargestEvt),

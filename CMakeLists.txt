@@ -29,8 +29,10 @@ set(QPCPP_src
     "${qpcpp_SOURCE_DIR}/ports/esp-idf/qf_port.cpp")
 add_library(qpcpp STATIC ${QPCPP_src})
 
-target_include_directories(qpcpp PUBLIC ${qpcpp_SOURCE_DIR}/include "${qpcpp_SOURCE_DIR}/src"
-                                        ${qpcpp_SOURCE_DIR}/ports/esp-idf)
+target_include_directories(
+  qpcpp SYSTEM
+  PUBLIC ${qpcpp_SOURCE_DIR}/include "${qpcpp_SOURCE_DIR}/src"
+         ${qpcpp_SOURCE_DIR}/ports/esp-idf)
 target_compile_definitions(qpcpp PRIVATE "PRO_CPU_NUM=0" "APP_CPU_NUM=1")
 target_compile_options(qpcpp PRIVATE "-include" "freertos/idf_additions.h")
 
@@ -51,6 +53,8 @@ if(ESP_32)
 else()
   message(FATAL_ERROR "This project is intended to be built for ESP32 only. Please set ESP_32 to true.")
 endif()
+
+include(gcc_flags)
 
 add_subdirectory(${CMAKE_SOURCE_DIR}/packages)
 add_subdirectory(${CMAKE_SOURCE_DIR}/runtime)

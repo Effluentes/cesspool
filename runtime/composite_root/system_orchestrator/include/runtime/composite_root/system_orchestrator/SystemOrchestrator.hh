@@ -37,7 +37,9 @@ namespace runtime::composite_root
 
             template <typename... Args>
             explicit ActiveObject(Args &&...args)
-                : ao(std::forward<Args>(args)...)
+                : ao(std::forward<Args>(args)...),
+                  eventQueue{},
+                  taskStorage{}
             {
             }
 
@@ -54,11 +56,10 @@ namespace runtime::composite_root
             {
                 static const auto parameters = nullptr;
                 auto **queue_ptr = const_cast<QP::QEvt const **>(eventQueue.data());
-                auto queue_size = static_cast<std::uint_fast16_t>(eventQueue.size());
                 ao.start(
                     static_cast<std::uint_fast8_t>(priority),
                     queue_ptr,
-                    queue_size,
+                    eventQueue.size(),
                     &taskStorage,
                     sizeof(taskStorage.stack),
                     parameters);

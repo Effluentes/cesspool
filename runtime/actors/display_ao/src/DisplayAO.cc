@@ -200,6 +200,10 @@ namespace runtime::actors
             {
                 return std::nullopt;
             }
+            default:
+            {
+                break;
+            }
             }
 
             return std::nullopt;
@@ -308,6 +312,10 @@ namespace runtime::actors
             case human_machine_interface::interface::DisplayScreen::FIRST_CONFIGURATION:
             {
                 content.title = PRODUCT_NAME;
+                break;
+            }
+            default:
+            {
                 break;
             }
             }
@@ -558,6 +566,10 @@ namespace runtime::actors
                 case View::home:
                 {
                     return tran(&DisplayAO::home);
+                }
+                default:
+                {
+                    break;
                 }
                 }
             }

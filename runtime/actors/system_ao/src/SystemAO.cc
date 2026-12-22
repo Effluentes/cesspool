@@ -10,7 +10,7 @@ namespace runtime::actors
 
         constexpr unsigned long toHexCode(FaultCode code) noexcept
         {
-            return static_cast<unsigned long>(static_cast<std::uint32_t>(code));
+            return static_cast<unsigned long>(code);
         }
     } // namespace
 
