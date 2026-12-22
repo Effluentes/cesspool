@@ -187,15 +187,9 @@ namespace runtime::actors
                 raiseCriticalFault(FaultCode::ProvisioningInvalidConfiguration, true);
                 return Q_HANDLED();
             }
-            if (!tryLoadAndActivateConfig(
-                    "[SystemAO] Initial configuration saved; starting system",
-                    "[SystemAO] Provisioning completed without a valid configuration"))
-            {
-                raiseCriticalFault(FaultCode::ProvisioningInvalidConfiguration, true);
-                return Q_HANDLED();
-            }
-            std::printf("[SystemAO] wifi ssid: %s\n", activeConfiguration_.wifi.ssid.c_str());
-            tran(&operational);
+            auto *const provisionedEvt =
+                Q_NEW(QP::QEvt, static_cast<QP::QSignal>(Signals::PROVISIONING_DONE_SIG));
+            POST(provisionedEvt, this);
             //  TODO [Bluetooth provisioning]:
             //  provisioningAO_.POST(
             //      Q_NEW(QP::QEvt, static_cast<QP::QSignal>(Signals::BLE_PROVISIONING_START_REQ_SIG)),
@@ -297,7 +291,9 @@ namespace runtime::actors
             else
             {
                 std::printf("[SystemAO] Unrecoverable fault or max retries reached -> escalating to REBOOT\n");
-                return tran(&rebooting);
+                auto *const resetEvt =
+                    Q_NEW(QP::QEvt, static_cast<QP::QSignal>(Signals::SYSTEM_RESET_REQ_SIG));
+                POST(resetEvt, this);
             }
             return Q_HANDLED();
         }

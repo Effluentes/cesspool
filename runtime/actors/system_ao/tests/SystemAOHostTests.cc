@@ -241,6 +241,35 @@ namespace
         check(fixture.hasArmedTimer(), "failed write must schedule recovery");
     }
 
+    void firstConfigurationTransitionIsDeferred()
+    {
+        ConfigurationStoreMock store;
+        store.enqueueRead(std::unexpected(ConfigReaderError::CONFIGURATION_NOT_FOUND));
+        Fixture fixture{store};
+
+        fixture.dispatch(Signals::CONFIG_LOAD_REQ_SIG);
+        fixture.drainSystemQueue();
+        fixture.dispatch(Signals::PROVISIONING_FAILED_SIG);
+        fixture.drainSystemQueue();
+
+        check(!fixture.hasArmedTimer(), "firstConfiguration must transition on its queued event");
+    }
+
+    void faultedResetIsDeferred()
+    {
+        ConfigurationStoreMock store;
+        Fixture fixture{store};
+        runtime::actors::FaultRaisedEvt fault{};
+        fault.sig = static_cast<QP::QSignal>(Signals::FAULT_RAISED_SIG);
+        fault.severity = runtime::actors::FaultSeverity::Critical;
+        fault.recoverable = false;
+
+        fixture.systemAO.dispatch(&fault, 0U);
+        fixture.drainSystemQueue();
+
+        check(fixture.hasArmedTimer(), "faulted must queue a reset request before rebooting");
+    }
+
     void retryLoadsConfigurationAgain()
     {
         ConfigurationStoreMock store;
@@ -304,6 +333,14 @@ namespace
         {
             writeFailureSchedulesRecovery();
         }
+        else if (testName == "first-transition")
+        {
+            firstConfigurationTransitionIsDeferred();
+        }
+        else if (testName == "faulted-reset")
+        {
+            faultedResetIsDeferred();
+        }
         else if (testName == "retry")
         {
             retryLoadsConfigurationAgain();
@@ -341,7 +378,7 @@ int main(int argc, char **argv)
 {
     if (argc != 2)
     {
-        std::cerr << "usage: SystemAOHostTests <valid|startup-load|missing|read-error|write-error|retry|retry-limit>\n";
+        std::cerr << "usage: SystemAOHostTests <valid|startup-load|missing|read-error|write-error|first-transition|faulted-reset|retry|retry-limit>\n";
         return 2;
     }
 
