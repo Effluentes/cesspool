@@ -1,4 +1,5 @@
 #include <runtime/actors/system_ao/SystemAO.hh>
+#include <runtime/actors/display_ao/DisplayAO.hh>
 
 #include <array>
 #include <cstdlib>
@@ -16,6 +17,26 @@ namespace
     using configuration::interface::ConfigReaderError;
     using configuration::interface::ConfigWriterError;
     using runtime::actors::Signals;
+
+    class DisplayMock final : public human_machine_interface::interface::Display
+    {
+    public:
+        void showScreen(
+            human_machine_interface::interface::DisplayScreen value,
+            human_machine_interface::interface::DisplayContent const &,
+            std::uint8_t) override
+        {
+            screen = value;
+        }
+
+        human_machine_interface::interface::DisplayInput readInput() override
+        {
+            return human_machine_interface::interface::DisplayInput::NONE;
+        }
+
+        human_machine_interface::interface::DisplayScreen screen{
+            human_machine_interface::interface::DisplayScreen::SPLASH};
+    };
 
     class ConfigurationStoreMock final : public configuration::interface::ConfigurationStore
     {
@@ -45,11 +66,6 @@ namespace
             Configuration const &configuration) override
         {
             ++writeCount;
-            if (!writeSucceeds)
-            {
-                return std::unexpected(ConfigWriterError::STORAGE_ERROR);
-            }
-
             storedConfiguration = configuration;
             return {};
         }
@@ -61,7 +77,6 @@ namespace
 
         std::size_t readCount{0U};
         std::size_t writeCount{0U};
-        bool writeSucceeds{true};
 
     private:
         std::deque<std::expected<Configuration, ConfigReaderError>> readResults;
@@ -89,7 +104,8 @@ namespace
     {
     public:
         explicit Fixture(ConfigurationStoreMock &store)
-            : systemAO(observerAO, store, restartMock)
+            : displayAO(display, displayStore),
+              systemAO(observerAO, store, restartMock)
         {
             QP::QF::init();
             QP::QF::psInit(
@@ -97,8 +113,13 @@ namespace
                 static_cast<::enum_t>(subscriptions.size()));
             QP::QF::poolInit(eventPool.data(), sizeof(eventPool), sizeof(eventPool.front()));
 
+            displayAO.m_eQueue.init(displayQueue.data(), displayQueue.size());
+            displayAO.setPrio(1U);
+            QP::QF::add_(&displayAO);
+            pthread_cond_init(&displayAO.m_osObject, nullptr);
+
             systemAO.m_eQueue.init(systemQueue.data(), systemQueue.size());
-            systemAO.setPrio(1U);
+            systemAO.setPrio(3U);
             QP::QF::add_(&systemAO);
             pthread_cond_init(&systemAO.m_osObject, nullptr);
 
@@ -107,12 +128,16 @@ namespace
             QP::QF::add_(&observerAO);
             pthread_cond_init(&observerAO.m_osObject, nullptr);
             observerAO.subscribe(static_cast<::enum_t>(Signals::CONFIG_LOADED_SIG));
+            observerAO.subscribe(static_cast<::enum_t>(Signals::DISPLAY_SHOW_FIRST_CONFIGURATION_SIG));
+            observerAO.subscribe(static_cast<::enum_t>(Signals::DISPLAY_SHOW_ERROR_SIG));
 
+            displayAO.init(0U);
             systemAO.init(0U);
         }
 
         ~Fixture()
         {
+            pthread_cond_destroy(&displayAO.m_osObject);
             pthread_cond_destroy(&systemAO.m_osObject);
             pthread_cond_destroy(&observerAO.m_osObject);
         }
@@ -141,18 +166,27 @@ namespace
             }
         }
 
-        std::size_t loadedSignalCount()
+        void drainDisplayQueue()
         {
-            std::size_t count{0U};
+            while (auto const *event = displayAO.m_eQueue.get(0U))
+            {
+                displayAO.dispatch(event, 0U);
+                QP::QF::gc(event);
+            }
+        }
+
+        std::size_t publishedSignalCount(Signals signal)
+        {
             while (auto const *event = observerAO.m_eQueue.get(0U))
             {
-                if (event->sig == static_cast<QP::QSignal>(Signals::CONFIG_LOADED_SIG))
+                const auto signalIndex = static_cast<std::size_t>(event->sig);
+                if (signalIndex < observedSignalCounts.size())
                 {
-                    ++count;
+                    ++observedSignalCounts[signalIndex];
                 }
                 QP::QF::gc(event);
             }
-            return count;
+            return observedSignalCounts[static_cast<std::size_t>(signal)];
         }
 
         bool hasArmedTimer() const
@@ -162,8 +196,13 @@ namespace
 
         std::array<QP::QSubscrList, Signals::MAX_SIG> subscriptions{};
         std::array<runtime::actors::LargestEvt, 16U> eventPool{};
+        std::array<QP::QEvt const *, 8U> displayQueue{};
         std::array<QP::QEvt const *, 8U> systemQueue{};
         std::array<QP::QEvt const *, 8U> observerQueue{};
+        std::array<std::size_t, Signals::MAX_SIG> observedSignalCounts{};
+        ConfigurationStoreMock displayStore;
+        DisplayMock display;
+        runtime::actors::DisplayAO displayAO;
         ObserverAO observerAO;
         SystemRestartMock restartMock;
         runtime::actors::SystemAO systemAO;
@@ -192,10 +231,16 @@ namespace
         Fixture fixture{store};
 
         fixture.drainSystemQueue();
+        fixture.drainDisplayQueue();
 
         check(store.readCount == 1U, "expected one configuration read");
         check(store.writeCount == 0U, "loading a configuration must not write it");
-        check(fixture.loadedSignalCount() == 1U, "expected CONFIG_LOADED_SIG");
+        check(
+            fixture.publishedSignalCount(Signals::CONFIG_LOADED_SIG) == 1U,
+            "expected CONFIG_LOADED_SIG");
+        check(
+            fixture.display.screen == human_machine_interface::interface::DisplayScreen::POST_SPLASH,
+            "loaded configuration must move the display past the splash screen");
     }
 
     void startupLoadsConfigurationOnEntry()
@@ -205,9 +250,12 @@ namespace
         Fixture fixture{store};
 
         fixture.drainSystemQueue();
+        fixture.drainDisplayQueue();
 
         check(store.readCount == 1U, "readingConfig entry must request configuration");
-        check(fixture.loadedSignalCount() == 1U, "startup load must publish CONFIG_LOADED_SIG");
+        check(
+            fixture.publishedSignalCount(Signals::CONFIG_LOADED_SIG) == 1U,
+            "startup load must publish CONFIG_LOADED_SIG");
     }
 
     void missingConfigurationWaitsForProvisioning()
@@ -217,15 +265,28 @@ namespace
         Fixture fixture{store};
 
         fixture.drainSystemQueue();
+        fixture.drainDisplayQueue();
 
         check(store.readCount == 1U, "startup must load configuration");
         check(store.writeCount == 0U, "missing configuration must not be overwritten");
-        check(fixture.loadedSignalCount() == 0U, "missing configuration is not ready");
+        check(fixture.publishedSignalCount(Signals::CONFIG_LOADED_SIG) == 0U, "missing configuration is not ready");
+        check(
+            fixture.publishedSignalCount(Signals::DISPLAY_SHOW_FIRST_CONFIGURATION_SIG) == 1U,
+            "missing configuration must announce the first-configuration screen");
+        check(
+            fixture.display.screen == human_machine_interface::interface::DisplayScreen::FIRST_CONFIGURATION,
+            "DisplayAO must show first configuration when credentials are missing");
 
         store.enqueueRead(validConfiguration());
         fixture.dispatch(Signals::PROVISIONING_DONE_SIG);
+        fixture.drainDisplayQueue();
 
-        check(fixture.loadedSignalCount() == 1U, "provisioned configuration must be activated");
+        check(
+            fixture.publishedSignalCount(Signals::CONFIG_LOADED_SIG) == 1U,
+            "provisioned configuration must be activated");
+        check(
+            fixture.display.screen == human_machine_interface::interface::DisplayScreen::POST_SPLASH,
+            "first-configuration screen must react to CONFIG_LOADED_SIG");
     }
 
     void readFailureDoesNotBecomeMissingConfiguration()
@@ -235,42 +296,20 @@ namespace
         Fixture fixture{store};
 
         fixture.drainSystemQueue();
+        fixture.drainDisplayQueue();
 
         check(store.readCount == 1U, "storage errors must not be reinterpreted as missing");
         check(store.writeCount == 0U, "storage read errors must not overwrite configuration");
-        check(fixture.loadedSignalCount() == 0U, "storage error must not activate configuration");
-        check(fixture.hasArmedTimer(), "recoverable storage errors must schedule a retry");
-    }
-
-    void writeFailureSchedulesRecovery()
-    {
-        ConfigurationStoreMock store;
-        store.writeSucceeds = false;
-        store.enqueueRead(std::unexpected(ConfigReaderError::CONFIGURATION_NOT_FOUND));
-        Fixture fixture{store};
-
-        fixture.drainSystemQueue();
-
-        check(store.readCount == 2U, "initialization must check storage before writing");
-        check(store.writeCount == 1U, "expected the attempted initial write");
-        check(fixture.loadedSignalCount() == 0U, "failed write must not activate configuration");
-        check(fixture.hasArmedTimer(), "failed write must schedule recovery");
-    }
-
-    void firstConfigurationTransitionIsDeferred()
-    {
-        ConfigurationStoreMock store;
-        store.enqueueRead(std::unexpected(ConfigReaderError::CONFIGURATION_NOT_FOUND));
-        Fixture fixture{store};
-
-        fixture.drainSystemQueue();
-        const auto readCountBeforeChange = store.readCount;
-        fixture.dispatch(Signals::CONFIG_CHANGED_SIG);
-        fixture.drainSystemQueue();
-
         check(
-            store.readCount == readCountBeforeChange + 1U,
-            "firstConfiguration must transition on its queued event");
+            fixture.publishedSignalCount(Signals::CONFIG_LOADED_SIG) == 0U,
+            "storage error must not activate configuration");
+        check(
+            fixture.publishedSignalCount(Signals::DISPLAY_SHOW_ERROR_SIG) == 1U,
+            "storage error must request the error screen");
+        check(
+            fixture.display.screen == human_machine_interface::interface::DisplayScreen::ERROR,
+            "DisplayAO must show ERROR after a critical fault");
+        check(fixture.hasArmedTimer(), "recoverable storage errors must schedule a retry");
     }
 
     void faultedResetIsDeferred()
@@ -299,29 +338,18 @@ namespace
         Fixture fixture{store};
 
         fixture.drainSystemQueue();
+        fixture.drainDisplayQueue();
         fixture.dispatch(Signals::RETRY_TIMEOUT_SIG);
         fixture.drainSystemQueue();
+        fixture.drainDisplayQueue();
 
         check(store.readCount == 2U, "retry must read configuration again");
-        check(fixture.loadedSignalCount() == 1U, "successful retry must activate configuration");
-    }
-
-    void retryAfterWriteFailure()
-    {
-        ConfigurationStoreMock store;
-        store.writeSucceeds = false;
-        store.enqueueRead(std::unexpected(ConfigReaderError::CONFIGURATION_NOT_FOUND));
-        Fixture fixture{store};
-
-        fixture.drainSystemQueue();
-        check(fixture.hasArmedTimer(), "failed provisioning write must schedule recovery");
-
-        store.writeSucceeds = true;
-        fixture.dispatch(Signals::RETRY_TIMEOUT_SIG);
-        fixture.drainSystemQueue();
-
-        check(store.writeCount == 2U, "retry must attempt the failed write again");
-        check(fixture.loadedSignalCount() == 1U, "successful write retry must activate configuration");
+        check(
+            fixture.publishedSignalCount(Signals::CONFIG_LOADED_SIG) == 1U,
+            "successful retry must activate configuration");
+        check(
+            fixture.display.screen == human_machine_interface::interface::DisplayScreen::POST_SPLASH,
+            "successful retry must leave the display error screen");
     }
 
     void recoveryAttemptsAreCapped()
@@ -334,16 +362,21 @@ namespace
         Fixture fixture{store};
 
         fixture.drainSystemQueue();
+        fixture.drainDisplayQueue();
         for (std::size_t retry{0U}; retry < 3U; ++retry)
         {
             fixture.dispatch(Signals::RETRY_TIMEOUT_SIG);
             fixture.drainSystemQueue();
+            fixture.drainDisplayQueue();
         }
         fixture.dispatch(Signals::RETRY_TIMEOUT_SIG);
         fixture.drainSystemQueue();
+        fixture.drainDisplayQueue();
 
         check(store.readCount == 4U, "system must stop retrying after three recovery attempts");
-        check(fixture.loadedSignalCount() == 0U, "failed recovery must not publish loaded state");
+        check(
+            fixture.publishedSignalCount(Signals::CONFIG_LOADED_SIG) == 0U,
+            "failed recovery must not publish loaded state");
         check(fixture.restartMock.callCount == 1U, "retry limit must invoke the restart port");
     }
 
@@ -358,15 +391,20 @@ namespace
         Fixture fixture{store};
 
         fixture.drainSystemQueue();
+        fixture.drainDisplayQueue();
         for (std::size_t retry{0U}; retry < 3U; ++retry)
         {
             fixture.dispatch(Signals::RETRY_TIMEOUT_SIG);
             fixture.drainSystemQueue();
+            fixture.drainDisplayQueue();
         }
-        check(fixture.loadedSignalCount() == 1U, "third retry should activate valid configuration");
+        check(
+            fixture.publishedSignalCount(Signals::CONFIG_LOADED_SIG) == 1U,
+            "third retry should activate valid configuration");
 
         fixture.tick(10000U);
         fixture.drainSystemQueue();
+        fixture.drainDisplayQueue();
         runtime::actors::FaultRaisedEvt fault{};
         fault.sig = static_cast<QP::QSignal>(Signals::FAULT_RAISED_SIG);
         fault.severity = runtime::actors::FaultSeverity::Critical;
@@ -399,14 +437,6 @@ namespace
         {
             readFailureDoesNotBecomeMissingConfiguration();
         }
-        else if (testName == "write-error")
-        {
-            writeFailureSchedulesRecovery();
-        }
-        else if (testName == "first-transition")
-        {
-            firstConfigurationTransitionIsDeferred();
-        }
         else if (testName == "faulted-reset")
         {
             faultedResetIsDeferred();
@@ -414,10 +444,6 @@ namespace
         else if (testName == "retry")
         {
             retryLoadsConfigurationAgain();
-        }
-        else if (testName == "write-retry")
-        {
-            retryAfterWriteFailure();
         }
         else if (testName == "retry-limit")
         {
@@ -456,7 +482,7 @@ int main(int argc, char **argv)
 {
     if (argc != 2)
     {
-        std::cerr << "usage: SystemAOHostTests <valid|startup-load|missing|read-error|write-error|first-transition|faulted-reset|retry|write-retry|retry-limit|stable-reset>\n";
+        std::cerr << "usage: SystemAOHostTests <valid|startup-load|missing|read-error|faulted-reset|retry|retry-limit|stable-reset>\n";
         return 2;
     }
 

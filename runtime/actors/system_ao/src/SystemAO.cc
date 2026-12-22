@@ -33,6 +33,10 @@ namespace runtime::actors
 
     void SystemAO::raiseCriticalFault(FaultCode code, bool recoverable) noexcept
     {
+        auto *const displayErrorEvt =
+            Q_NEW(QP::QEvt, static_cast<QP::QSignal>(Signals::DISPLAY_SHOW_ERROR_SIG));
+        QP::QF::PUBLISH(displayErrorEvt, this);
+
         auto *fault = Q_NEW(FaultRaisedEvt, static_cast<QP::QSignal>(Signals::FAULT_RAISED_SIG));
         fault->faultCode = code;
         fault->severity = FaultSeverity::Critical;
@@ -203,25 +207,9 @@ namespace runtime::actors
         case Q_ENTRY_SIG:
         {
             std::printf("[SystemAO] State: FIRST_CONFIGURATION\n");
-            // stub write configuration to nvs
-            configuration::Configuration config{};
-            if (const auto storedConfiguration = configStore_.readConfiguration();
-                storedConfiguration.has_value())
-            {
-                config.language = storedConfiguration->language;
-                config.screensaverScreen = storedConfiguration->screensaverScreen;
-            }
-            config.wifi.ssid = "ssid";
-            config.wifi.password = "password";
-            if (!configStore_.writeConfiguration(config).has_value())
-            {
-                std::printf("[SystemAO] Failed to save initial configuration\n");
-                raiseCriticalFault(FaultCode::ProvisioningInvalidConfiguration, true);
-                return Q_HANDLED();
-            }
-            auto *const provisionedEvt =
-                Q_NEW(QP::QEvt, static_cast<QP::QSignal>(Signals::PROVISIONING_DONE_SIG));
-            POST(provisionedEvt, this);
+            auto *const firstConfigurationEvt =
+                Q_NEW(QP::QEvt, static_cast<QP::QSignal>(Signals::DISPLAY_SHOW_FIRST_CONFIGURATION_SIG));
+            QP::QF::PUBLISH(firstConfigurationEvt, this);
             //  TODO [Bluetooth provisioning]:
             //  provisioningAO_.POST(
             //      Q_NEW(QP::QEvt, static_cast<QP::QSignal>(Signals::BLE_PROVISIONING_START_REQ_SIG)),

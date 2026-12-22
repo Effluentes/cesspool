@@ -24,6 +24,7 @@ namespace runtime::actors
         Q_STATE_DECL(initial);
         Q_STATE_DECL(splash);
         Q_STATE_DECL(postSplash);
+        Q_STATE_DECL(error);
         Q_STATE_DECL(firstConfiguration);
         Q_STATE_DECL(operational);
         Q_STATE_DECL(screensaver);

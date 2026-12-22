@@ -46,6 +46,7 @@ namespace runtime::actors
         NET_LINK_UP_SIG,
         NET_LINK_DOWN_SIG,
         SCREENSAVER_TIMEOUT_SIG,
+        DISPLAY_SHOW_ERROR_SIG,
 
         MAX_SIG
     };

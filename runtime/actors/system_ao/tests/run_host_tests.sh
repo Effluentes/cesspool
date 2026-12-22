@@ -52,9 +52,16 @@ done
 
 project_includes=(
     -I "${root_dir}/runtime/actors/system_ao/include"
+    -I "${root_dir}/runtime/actors/display_ao/include"
     -I "${root_dir}/runtime/actors/common/include"
     -I "${root_dir}/packages/configuration/configuration/include"
+    -I "${root_dir}/packages/human_machine_interface/display/include"
 )
+
+"${cxx}" -std=c++23 -pthread -Wall -Wextra -Wpedantic -Werror \
+    "${qp_includes[@]}" "${project_includes[@]}" \
+    -c "${root_dir}/runtime/actors/display_ao/src/DisplayAO.cc" \
+    -o "${build_dir}/objects/DisplayAO.cc.o"
 
 "${cxx}" -std=c++23 -pthread -Wall -Wextra -Wpedantic -Werror \
     "${qp_includes[@]}" "${project_includes[@]}" \
@@ -67,12 +74,13 @@ project_includes=(
     -o "${build_dir}/objects/SystemAOHostTests.cc.o"
 
 "${cxx}" -pthread "${qp_objects[@]}" \
+    "${build_dir}/objects/DisplayAO.cc.o" \
     "${build_dir}/objects/SystemAO.cc.o" \
     "${build_dir}/objects/SystemAOHostTests.cc.o" \
     -o "${build_dir}/SystemAOHostTests"
 
 status=0
-for test_name in valid startup-load missing read-error write-error first-transition faulted-reset retry write-retry retry-limit stable-reset; do
+for test_name in valid startup-load missing read-error faulted-reset retry retry-limit stable-reset; do
     if ! "${build_dir}/SystemAOHostTests" "${test_name}"; then
         status=1
     fi

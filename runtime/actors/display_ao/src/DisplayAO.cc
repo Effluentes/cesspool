@@ -369,6 +369,8 @@ namespace runtime::actors
     {
         (void)e;
         subscribe(static_cast<QP::QSignal>(Signals::CONFIG_LOADED_SIG));
+        subscribe(static_cast<QP::QSignal>(Signals::DISPLAY_SHOW_FIRST_CONFIGURATION_SIG));
+        subscribe(static_cast<QP::QSignal>(Signals::DISPLAY_SHOW_ERROR_SIG));
         const auto storedConfiguration = configurationStore_.readConfiguration();
         if (storedConfiguration.has_value())
         {
@@ -405,6 +407,11 @@ namespace runtime::actors
         {
             std::printf("[DisplayAO] CONFIG_LOADED_SIG -> POST_SPLASH\n");
             return tran(&DisplayAO::postSplash);
+        }
+
+        case Signals::DISPLAY_SHOW_ERROR_SIG:
+        {
+            return tran(&DisplayAO::error);
         }
 
         case Signals::DISPLAY_SHOW_FIRST_CONFIGURATION_SIG:
@@ -456,6 +463,11 @@ namespace runtime::actors
             return tran(&DisplayAO::firstConfiguration);
         }
 
+        case Signals::DISPLAY_SHOW_ERROR_SIG:
+        {
+            return tran(&DisplayAO::error);
+        }
+
         default:
         {
             return super(&QP::QHsm::top);
@@ -497,6 +509,11 @@ namespace runtime::actors
         case Signals::DISPLAY_SHOW_FIRST_CONFIGURATION_SIG:
         {
             return tran(&DisplayAO::firstConfiguration);
+        }
+
+        case Signals::DISPLAY_SHOW_ERROR_SIG:
+        {
+            return tran(&DisplayAO::error);
         }
 
         case Signals::DISPLAY_SHOW_MENU_SIG:
@@ -624,6 +641,48 @@ namespace runtime::actors
         case Signals::DISPLAY_SHOW_MENU_SIG:
         {
             return tran(&DisplayAO::operational);
+        }
+
+        case Signals::CONFIG_LOADED_SIG:
+        {
+            return tran(&DisplayAO::postSplash);
+        }
+
+        case Signals::DISPLAY_SHOW_ERROR_SIG:
+        {
+            return tran(&DisplayAO::error);
+        }
+
+        default:
+        {
+            return super(&QP::QHsm::top);
+        }
+        }
+    }
+
+    Q_STATE_DEF(DisplayAO, error)
+    {
+        switch (e->sig)
+        {
+        case Q_ENTRY_SIG:
+        {
+            renderScreen(human_machine_interface::interface::DisplayScreen::ERROR);
+            return Q_HANDLED();
+        }
+
+        case Signals::CONFIG_LOADED_SIG:
+        {
+            return tran(&DisplayAO::postSplash);
+        }
+
+        case Signals::DISPLAY_SHOW_FIRST_CONFIGURATION_SIG:
+        {
+            return tran(&DisplayAO::firstConfiguration);
+        }
+
+        case Signals::DISPLAY_SHOW_ERROR_SIG:
+        {
+            return Q_HANDLED();
         }
 
         default:
