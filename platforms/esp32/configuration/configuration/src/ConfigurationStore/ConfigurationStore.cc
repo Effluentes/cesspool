@@ -7,8 +7,8 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
-#include <limits>
 #include <type_traits>
 #include <vector>
 
@@ -20,20 +20,40 @@ namespace esp32::configuration
         inline constexpr char WIFI_CONFIGURATION_KEY[] = "wifi";
         inline constexpr char LANGUAGE_CONFIGURATION_KEY[] = "language";
         inline constexpr char SCREENSAVER_CONFIGURATION_KEY[] = "screensaver";
-        inline constexpr std::uint32_t WIFI_CONFIGURATION_VERSION = 2U;
+        inline constexpr std::uint32_t WIFI_CONFIGURATION_VERSION = 3U;
+        inline constexpr std::size_t MAX_WIFI_SSID_LENGTH = 32U;
+        inline constexpr std::size_t MAX_WIFI_PASSWORD_LENGTH = 64U;
 
         struct StoredWifiConfigurationHeader
         {
             std::uint32_t version;
-            std::size_t ssidLength;
-            std::size_t passwordLength;
+            std::uint16_t ssidLength;
+            std::uint16_t passwordLength;
         };
 
         static_assert(std::is_trivially_copyable_v<StoredWifiConfigurationHeader>);
 
         esp_err_t initializeNvs() noexcept
         {
-            static const esp_err_t result = nvs_flash_init();
+            static const esp_err_t result = []() noexcept
+            {
+                auto initResult = nvs_flash_init();
+                if (initResult != ESP_ERR_NVS_NO_FREE_PAGES &&
+                    initResult != ESP_ERR_NVS_NEW_VERSION_FOUND)
+                {
+                    return initResult;
+                }
+
+                const auto eraseResult = nvs_flash_erase();
+                if (eraseResult != ESP_OK)
+                {
+                    return eraseResult;
+                }
+
+                std::printf("[ConfigurationStore] NVS data erased to recover from initialization error\n");
+                initResult = nvs_flash_init();
+                return initResult;
+            }();
             return result;
         }
 
@@ -159,6 +179,8 @@ namespace esp32::configuration
         std::memcpy(&stored, storedData.data(), sizeof(stored));
         const auto payloadSize = storedSize - sizeof(stored);
         if (stored.version != detail::WIFI_CONFIGURATION_VERSION ||
+            stored.ssidLength > detail::MAX_WIFI_SSID_LENGTH ||
+            stored.passwordLength > detail::MAX_WIFI_PASSWORD_LENGTH ||
             stored.ssidLength > payloadSize ||
             stored.passwordLength != payloadSize - stored.ssidLength)
         {
@@ -228,16 +250,16 @@ namespace esp32::configuration
         const auto &password = configuration.wifi.password;
 
         constexpr auto headerSize = sizeof(StoredWifiConfigurationHeader);
-        constexpr auto maxPayloadSize = std::numeric_limits<std::size_t>::max() - headerSize;
-        if (ssid.size() > maxPayloadSize || password.size() > maxPayloadSize - ssid.size())
+        if (ssid.size() > detail::MAX_WIFI_SSID_LENGTH ||
+            password.size() > detail::MAX_WIFI_PASSWORD_LENGTH)
         {
             return std::unexpected(Error::STORAGE_ERROR);
         }
 
         StoredWifiConfigurationHeader stored{
             detail::WIFI_CONFIGURATION_VERSION,
-            ssid.size(),
-            password.size()};
+            static_cast<std::uint16_t>(ssid.size()),
+            static_cast<std::uint16_t>(password.size())};
         std::vector<char> storedData(headerSize + ssid.size() + password.size());
         std::memcpy(storedData.data(), &stored, headerSize);
         auto *const credentials = storedData.data() + headerSize;
