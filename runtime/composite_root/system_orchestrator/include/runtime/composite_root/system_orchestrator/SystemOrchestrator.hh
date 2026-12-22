@@ -17,7 +17,8 @@ namespace runtime::composite_root
     public:
         explicit SystemOrchestrator(
             configuration::interface::ConfigurationStore &configurationStore,
-            human_machine_interface::interface::Display &display);
+            human_machine_interface::interface::Display &display,
+            actors::common::interface::SystemRestart &systemRestart);
         std::expected<void, SystemOrchestratorErrorStatus> orchestrate();
 
     private:

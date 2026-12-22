@@ -7,6 +7,7 @@ namespace runtime::actors
     {
         constexpr QP::QTimeEvtCtr RETRY_DELAY_TICKS = 2000U;
         constexpr QP::QTimeEvtCtr REBOOT_GRACE_TICKS = 200U;
+        constexpr QP::QTimeEvtCtr OPERATIONAL_STABLE_TICKS = 10000U;
 
         constexpr unsigned long toHexCode(FaultCode code) noexcept
         {
@@ -16,11 +17,17 @@ namespace runtime::actors
 
     SystemAO::SystemAO(
         QP::QActive &provisioningAO,
-        configuration::interface::ConfigurationStore &configStore) noexcept
+        configuration::interface::ConfigurationStore &configStore,
+        common::interface::SystemRestart &systemRestart) noexcept
         : QP::QActive(Q_STATE_CAST(&SystemAO::initial)),
           provisioningAO_(provisioningAO),
           configStore_(configStore),
-          retryTimer_(this, static_cast<QP::QSignal>(Signals::RETRY_TIMEOUT_SIG), 0U)
+          systemRestart_(systemRestart),
+          retryTimer_(this, static_cast<QP::QSignal>(Signals::RETRY_TIMEOUT_SIG), 0U),
+          operationalStableTimer_(
+              this,
+              static_cast<QP::QSignal>(Signals::OPERATIONAL_STABLE_SIG),
+              0U)
     {
     }
 
@@ -39,16 +46,32 @@ namespace runtime::actors
         QP::QF::PUBLISH(evt, this);
     }
 
-    bool SystemAO::tryLoadAndActivateConfig(const char *successMsg, const char *failureMsg) noexcept
+    SystemAO::ConfigLoadResult SystemAO::tryLoadAndActivateConfig(
+        const char *successMsg,
+        const char *failureMsg) noexcept
     {
         const auto configuration = configStore_.readConfiguration();
-        if (!configuration.has_value() || configuration->wifi.ssid.empty())
+        if (!configuration.has_value())
+        {
+            if (configuration.error() == configuration::interface::ConfigReaderError::STORAGE_ERROR)
+            {
+                std::printf("[SystemAO] Configuration storage read failed\n");
+                return ConfigLoadResult::storageError;
+            }
+            if (failureMsg != nullptr)
+            {
+                std::printf("%s\n", failureMsg);
+            }
+            return ConfigLoadResult::unavailable;
+        }
+
+        if (configuration->wifi.ssid.empty())
         {
             if (failureMsg != nullptr)
             {
                 std::printf("%s\n", failureMsg);
             }
-            return false;
+            return ConfigLoadResult::unavailable;
         }
 
         activeConfiguration_ = configuration.value();
@@ -58,7 +81,7 @@ namespace runtime::actors
             std::printf("%s\n", successMsg);
         }
         notifyDisplayConfigReady();
-        return true;
+        return ConfigLoadResult::activated;
     }
 
     Q_STATE_DEF(SystemAO, initial)
@@ -142,17 +165,26 @@ namespace runtime::actors
         case Q_ENTRY_SIG:
         {
             std::printf("[SystemAO] State: READING_CONFIG\n");
+            auto *const loadReqEvt =
+                Q_NEW(QP::QEvt, static_cast<QP::QSignal>(Signals::CONFIG_LOAD_REQ_SIG));
+            POST(loadReqEvt, this);
             return Q_HANDLED();
         }
 
         case Signals::CONFIG_LOAD_REQ_SIG:
         {
             std::printf("[SystemAO] CONFIG_LOAD_REQ_SIG\n");
-            if (tryLoadAndActivateConfig(
-                    "[SystemAO] Configuration loaded successfully; starting system",
-                    "[SystemAO] Configuration missing or invalid -> first configuration"))
+            const auto result = tryLoadAndActivateConfig(
+                "[SystemAO] Configuration loaded successfully; starting system",
+                "[SystemAO] Configuration missing or invalid -> first configuration");
+            if (result == ConfigLoadResult::activated)
             {
                 return tran(&operational);
+            }
+            if (result == ConfigLoadResult::storageError)
+            {
+                raiseCriticalFault(FaultCode::ConfigurationStorageFailure, true);
+                return Q_HANDLED();
             }
             return tran(&firstConfiguration);
         }
@@ -199,9 +231,15 @@ namespace runtime::actors
 
         case Signals::PROVISIONING_DONE_SIG:
         {
-            if (!tryLoadAndActivateConfig(
-                    "[SystemAO] Initial configuration saved; starting system",
-                    "[SystemAO] Provisioning completed without a valid configuration"))
+            const auto result = tryLoadAndActivateConfig(
+                "[SystemAO] Initial configuration saved; starting system",
+                "[SystemAO] Provisioning completed without a valid configuration");
+            if (result == ConfigLoadResult::storageError)
+            {
+                raiseCriticalFault(FaultCode::ConfigurationStorageFailure, true);
+                return Q_HANDLED();
+            }
+            if (result != ConfigLoadResult::activated)
             {
                 raiseCriticalFault(FaultCode::ProvisioningInvalidConfiguration, true);
                 return Q_HANDLED();
@@ -231,6 +269,13 @@ namespace runtime::actors
         case Q_ENTRY_SIG:
         {
             std::printf("[SystemAO] State: OPERATIONAL\n");
+            operationalStableTimer_.armX(OPERATIONAL_STABLE_TICKS, 0U);
+            return Q_HANDLED();
+        }
+
+        case Q_EXIT_SIG:
+        {
+            operationalStableTimer_.disarm();
             return Q_HANDLED();
         }
 
@@ -246,7 +291,7 @@ namespace runtime::actors
         case Signals::CONFIG_CHANGED_SIG:
         case Signals::PROVISIONING_DONE_SIG:
         {
-            tryLoadAndActivateConfig(
+            (void)tryLoadAndActivateConfig(
                 "[SystemAO] Configuration updated",
                 "[SystemAO] Updated configuration invalid; keeping active configuration");
             return Q_HANDLED();
@@ -342,7 +387,7 @@ namespace runtime::actors
         case Signals::RETRY_TIMEOUT_SIG:
         {
             std::printf("[SystemAO] Executing hardware reset now!\n");
-            // esp_restart();
+            systemRestart_.restart();
             return Q_HANDLED();
         }
 

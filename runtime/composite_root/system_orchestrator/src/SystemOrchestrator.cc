@@ -9,9 +9,10 @@ namespace runtime::composite_root
 
     SystemOrchestrator::SystemOrchestrator(
         configuration::interface::ConfigurationStore &configurationStore,
-        human_machine_interface::interface::Display &display)
+        human_machine_interface::interface::Display &display,
+        actors::common::interface::SystemRestart &systemRestart)
         : provisioningAO_(),
-          systemAO_(provisioningAO_.ao, configurationStore),
+          systemAO_(provisioningAO_.ao, configurationStore, systemRestart),
           displayAO_(display, configurationStore)
     {
     }
@@ -22,9 +23,6 @@ namespace runtime::composite_root
         displayAO_.start();
         provisioningAO_.start();
         systemAO_.start();
-
-        auto *const loadReqEvt = Q_NEW(QP::QEvt, static_cast<QP::QSignal>(runtime::actors::Signals::CONFIG_LOAD_REQ_SIG));
-        systemAO_.post(*loadReqEvt);
 
         return {};
     }

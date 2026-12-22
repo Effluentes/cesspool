@@ -74,11 +74,22 @@ namespace
         ObserverAO() : QP::QActive(Q_STATE_CAST(&QP::QHsm::top)) {}
     };
 
+    class SystemRestartMock final : public runtime::actors::common::interface::SystemRestart
+    {
+    public:
+        void restart() noexcept override
+        {
+            ++callCount;
+        }
+
+        std::size_t callCount{0U};
+    };
+
     class Fixture final
     {
     public:
         explicit Fixture(ConfigurationStoreMock &store)
-            : systemAO(observerAO, store)
+            : systemAO(observerAO, store, restartMock)
         {
             QP::QF::init();
             QP::QF::psInit(
@@ -122,6 +133,14 @@ namespace
             }
         }
 
+        void tick(std::size_t count)
+        {
+            for (std::size_t tickCount{0U}; tickCount < count; ++tickCount)
+            {
+                QP::QF::tickX_(0U);
+            }
+        }
+
         std::size_t loadedSignalCount()
         {
             std::size_t count{0U};
@@ -146,6 +165,7 @@ namespace
         std::array<QP::QEvt const *, 8U> systemQueue{};
         std::array<QP::QEvt const *, 8U> observerQueue{};
         ObserverAO observerAO;
+        SystemRestartMock restartMock;
         runtime::actors::SystemAO systemAO;
     };
 
@@ -171,7 +191,6 @@ namespace
         store.enqueueRead(validConfiguration());
         Fixture fixture{store};
 
-        fixture.dispatch(Signals::CONFIG_LOAD_REQ_SIG);
         fixture.drainSystemQueue();
 
         check(store.readCount == 1U, "expected one configuration read");
@@ -197,7 +216,6 @@ namespace
         store.enqueueRead(std::unexpected(ConfigReaderError::CONFIGURATION_NOT_FOUND));
         Fixture fixture{store};
 
-        fixture.dispatch(Signals::CONFIG_LOAD_REQ_SIG);
         fixture.drainSystemQueue();
 
         check(store.readCount == 1U, "startup must load configuration");
@@ -216,7 +234,6 @@ namespace
         store.enqueueRead(std::unexpected(ConfigReaderError::STORAGE_ERROR));
         Fixture fixture{store};
 
-        fixture.dispatch(Signals::CONFIG_LOAD_REQ_SIG);
         fixture.drainSystemQueue();
 
         check(store.readCount == 1U, "storage errors must not be reinterpreted as missing");
@@ -232,7 +249,6 @@ namespace
         store.enqueueRead(std::unexpected(ConfigReaderError::CONFIGURATION_NOT_FOUND));
         Fixture fixture{store};
 
-        fixture.dispatch(Signals::CONFIG_LOAD_REQ_SIG);
         fixture.drainSystemQueue();
 
         check(store.readCount == 2U, "initialization must check storage before writing");
@@ -247,12 +263,14 @@ namespace
         store.enqueueRead(std::unexpected(ConfigReaderError::CONFIGURATION_NOT_FOUND));
         Fixture fixture{store};
 
-        fixture.dispatch(Signals::CONFIG_LOAD_REQ_SIG);
         fixture.drainSystemQueue();
-        fixture.dispatch(Signals::PROVISIONING_FAILED_SIG);
+        const auto readCountBeforeChange = store.readCount;
+        fixture.dispatch(Signals::CONFIG_CHANGED_SIG);
         fixture.drainSystemQueue();
 
-        check(!fixture.hasArmedTimer(), "firstConfiguration must transition on its queued event");
+        check(
+            store.readCount == readCountBeforeChange + 1U,
+            "firstConfiguration must transition on its queued event");
     }
 
     void faultedResetIsDeferred()
@@ -268,17 +286,18 @@ namespace
         fixture.drainSystemQueue();
 
         check(fixture.hasArmedTimer(), "faulted must queue a reset request before rebooting");
+        check(fixture.restartMock.callCount == 0U, "reset must wait for rebooting timeout");
+        fixture.dispatch(Signals::RETRY_TIMEOUT_SIG);
+        check(fixture.restartMock.callCount == 1U, "rebooting timeout must invoke the restart port");
     }
 
     void retryLoadsConfigurationAgain()
     {
         ConfigurationStoreMock store;
-        store.writeSucceeds = false;
         store.enqueueRead(std::unexpected(ConfigReaderError::STORAGE_ERROR));
         store.enqueueRead(validConfiguration());
         Fixture fixture{store};
 
-        fixture.dispatch(Signals::CONFIG_LOAD_REQ_SIG);
         fixture.drainSystemQueue();
         fixture.dispatch(Signals::RETRY_TIMEOUT_SIG);
         fixture.drainSystemQueue();
@@ -287,17 +306,33 @@ namespace
         check(fixture.loadedSignalCount() == 1U, "successful retry must activate configuration");
     }
 
-    void recoveryAttemptsAreCapped()
+    void retryAfterWriteFailure()
     {
         ConfigurationStoreMock store;
         store.writeSucceeds = false;
+        store.enqueueRead(std::unexpected(ConfigReaderError::CONFIGURATION_NOT_FOUND));
+        Fixture fixture{store};
+
+        fixture.drainSystemQueue();
+        check(fixture.hasArmedTimer(), "failed provisioning write must schedule recovery");
+
+        store.writeSucceeds = true;
+        fixture.dispatch(Signals::RETRY_TIMEOUT_SIG);
+        fixture.drainSystemQueue();
+
+        check(store.writeCount == 2U, "retry must attempt the failed write again");
+        check(fixture.loadedSignalCount() == 1U, "successful write retry must activate configuration");
+    }
+
+    void recoveryAttemptsAreCapped()
+    {
+        ConfigurationStoreMock store;
         for (std::size_t attempt{0U}; attempt < 8U; ++attempt)
         {
             store.enqueueRead(std::unexpected(ConfigReaderError::STORAGE_ERROR));
         }
         Fixture fixture{store};
 
-        fixture.dispatch(Signals::CONFIG_LOAD_REQ_SIG);
         fixture.drainSystemQueue();
         for (std::size_t retry{0U}; retry < 3U; ++retry)
         {
@@ -309,6 +344,41 @@ namespace
 
         check(store.readCount == 4U, "system must stop retrying after three recovery attempts");
         check(fixture.loadedSignalCount() == 0U, "failed recovery must not publish loaded state");
+        check(fixture.restartMock.callCount == 1U, "retry limit must invoke the restart port");
+    }
+
+    void operationalStabilityResetsRetryCount()
+    {
+        ConfigurationStoreMock store;
+        for (std::size_t failure{0U}; failure < 3U; ++failure)
+        {
+            store.enqueueRead(std::unexpected(ConfigReaderError::STORAGE_ERROR));
+        }
+        store.enqueueRead(validConfiguration());
+        Fixture fixture{store};
+
+        fixture.drainSystemQueue();
+        for (std::size_t retry{0U}; retry < 3U; ++retry)
+        {
+            fixture.dispatch(Signals::RETRY_TIMEOUT_SIG);
+            fixture.drainSystemQueue();
+        }
+        check(fixture.loadedSignalCount() == 1U, "third retry should activate valid configuration");
+
+        fixture.tick(10000U);
+        fixture.drainSystemQueue();
+        runtime::actors::FaultRaisedEvt fault{};
+        fault.sig = static_cast<QP::QSignal>(Signals::FAULT_RAISED_SIG);
+        fault.severity = runtime::actors::FaultSeverity::Critical;
+        fault.recoverable = true;
+        fixture.systemAO.dispatch(&fault, 0U);
+        fixture.drainSystemQueue();
+        fixture.tick(200U);
+        fixture.drainSystemQueue();
+
+        check(
+            fixture.restartMock.callCount == 0U,
+            "operational stability must reset retries before a later fault");
     }
 
     void run(std::string_view testName)
@@ -345,9 +415,17 @@ namespace
         {
             retryLoadsConfigurationAgain();
         }
+        else if (testName == "write-retry")
+        {
+            retryAfterWriteFailure();
+        }
         else if (testName == "retry-limit")
         {
             recoveryAttemptsAreCapped();
+        }
+        else if (testName == "stable-reset")
+        {
+            operationalStabilityResetsRetryCount();
         }
         else
         {
@@ -378,7 +456,7 @@ int main(int argc, char **argv)
 {
     if (argc != 2)
     {
-        std::cerr << "usage: SystemAOHostTests <valid|startup-load|missing|read-error|write-error|first-transition|faulted-reset|retry|retry-limit>\n";
+        std::cerr << "usage: SystemAOHostTests <valid|startup-load|missing|read-error|write-error|first-transition|faulted-reset|retry|write-retry|retry-limit|stable-reset>\n";
         return 2;
     }
 

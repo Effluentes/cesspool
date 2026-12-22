@@ -5,12 +5,22 @@
 #include <esp32/human_machine_interface/display/Display.hh>
 #include <qpcpp.hpp>
 #include <esp_err.h>
+#include <esp_system.h>
 #include <esp_timer.h>
 #include <cstdint>
 
 namespace
 {
     constexpr std::uint64_t QP_TICK_PERIOD_US = 1000U;
+
+    class Esp32SystemRestart final : public runtime::actors::common::interface::SystemRestart
+    {
+    public:
+        void restart() noexcept override
+        {
+            esp_restart();
+        }
+    };
 
     [[maybe_unused]] std::uint8_t qfTickSender{};
     esp_timer_handle_t qfTickTimer{};
@@ -59,7 +69,11 @@ extern "C" void app_main()
     static configuration::interface::ConfigurationStore &configurationStore = esp32ConfigurationStore;
     static esp32::human_machine_interface::Display esp32Display;
     static human_machine_interface::interface::Display &display = esp32Display;
-    static runtime::composite_root::SystemOrchestrator orchestrator(configurationStore, display);
+    static Esp32SystemRestart systemRestart;
+    static runtime::composite_root::SystemOrchestrator orchestrator(
+        configurationStore,
+        display,
+        systemRestart);
     static runtime::composite_root::App app(orchestrator);
     app.run();
 }
