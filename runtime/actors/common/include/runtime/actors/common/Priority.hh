@@ -9,9 +9,9 @@ namespace runtime::actors
     enum class ActiveObjectPriority : Priority
     {
         RESERVE_PRIORITY = 0,
-        SYSTEM_AO_PRIORITY,
-        PROVISIONING_AO_PRIORITY,
+        DISPLAY_AO_PRIORITY,
         NETWORK_AO_PRIORITY,
-        DISPLAY_AO_PRIORITY
+        PROVISIONING_AO_PRIORITY,
+        SYSTEM_AO_PRIORITY
     };
 }
