@@ -1,7 +1,7 @@
 #pragma once
 #include <runtime/actors/system_ao/SystemAO.hh>
 #include <array>
-#include <cstddef>
+#include <cstdint>
 #include <utility>
 #include <runtime/actors/common/Priority.hh>
 #include <configuration/configuration/interface/ConfigurationStore.hh>
@@ -28,25 +28,15 @@ namespace runtime::composite_root
             using EventQueue = std::array<QP::QEvt const *, 10>;
             static constexpr std::uint_fast16_t taskStackSizeBytes = 4096;
 
-            struct TaskStorage
-            {
-                StaticTask_t taskControlBlock{};
-                std::array<StackType_t, taskStackSizeBytes / sizeof(StackType_t)> stack{};
-            };
-
-            static_assert(offsetof(TaskStorage, stack) == sizeof(StaticTask_t));
-
             template <typename... Args>
             explicit ActiveObject(Args &&...args)
                 : ao(std::forward<Args>(args)...),
-                  eventQueue{},
-                  taskStorage{}
+                  eventQueue{}
             {
             }
 
             ActiveObjectType ao;
             EventQueue eventQueue;
-            TaskStorage taskStorage;
 
             void post(QP::QEvt const &event)
             {
@@ -61,8 +51,8 @@ namespace runtime::composite_root
                     static_cast<std::uint_fast8_t>(priority),
                     queue_ptr,
                     eventQueue.size(),
-                    &taskStorage,
-                    sizeof(taskStorage.stack),
+                    nullptr,
+                    taskStackSizeBytes,
                     parameters);
             }
         };
