@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <qpcpp.hpp>
 #include <runtime/actors/common/Signals.hh>
-#include <configuration/configuration/interface/ConfigurationStore.hh>
+#include <runtime/actors/common/ConfigurationSettingsEvt.hh>
 #include <human_machine_interface/display/interface/Display.hh>
 
 namespace runtime::actors
@@ -11,9 +11,7 @@ namespace runtime::actors
     class DisplayAO final : public QP::QActive
     {
     public:
-        DisplayAO(
-            human_machine_interface::interface::Display &display,
-            configuration::interface::ConfigurationStore &configurationStore) noexcept;
+        explicit DisplayAO(human_machine_interface::interface::Display &display) noexcept;
 
         DisplayAO(DisplayAO const &) = delete;
         DisplayAO &operator=(DisplayAO const &) = delete;
@@ -48,11 +46,13 @@ namespace runtime::actors
         };
 
         void renderScreen(human_machine_interface::interface::DisplayScreen screen, std::uint8_t selectedItem = 0U);
+        void renderActiveView();
+        void applyConfiguration(ConfigurationSettingsEvt const &settings) noexcept;
+        void publishConfigurationUpdate();
         void resetScreensaverTimer();
         human_machine_interface::interface::DisplayInput readOperationalInput();
 
         human_machine_interface::interface::Display &display_;
-        configuration::interface::ConfigurationStore &configurationStore_;
         QP::QTimeEvt transitionTimer_;
         QP::QTimeEvt inputTimer_;
         QP::QTimeEvt screensaverTimer_;

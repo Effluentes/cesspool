@@ -5,6 +5,7 @@ namespace runtime::actors
 {
     namespace
     {
+        constexpr QP::QTimeEvtCtr CONFIG_LOAD_DELAY_TICKS = 1U;
         constexpr QP::QTimeEvtCtr RETRY_DELAY_TICKS = 2000U;
         constexpr QP::QTimeEvtCtr REBOOT_GRACE_TICKS = 200U;
         constexpr QP::QTimeEvtCtr OPERATIONAL_STABLE_TICKS = 10000U;
@@ -27,7 +28,8 @@ namespace runtime::actors
           operationalStableTimer_(
               this,
               static_cast<QP::QSignal>(Signals::OPERATIONAL_STABLE_SIG),
-              0U)
+              0U),
+          configLoadTimer_(this, static_cast<QP::QSignal>(Signals::CONFIG_LOAD_REQ_SIG), 0U)
     {
     }
 
@@ -46,7 +48,11 @@ namespace runtime::actors
 
     void SystemAO::notifyDisplayConfigReady() noexcept
     {
-        auto *const evt = Q_NEW(QP::QEvt, static_cast<QP::QSignal>(Signals::CONFIG_LOADED_SIG));
+        auto *const evt =
+            Q_NEW(ConfigurationSettingsEvt, static_cast<QP::QSignal>(Signals::CONFIG_LOADED_SIG));
+        evt->language = activeConfiguration_.language;
+        evt->screensaverScreen = activeConfiguration_.screensaverScreen;
+        evt->homeScreen = activeConfiguration_.homeScreen;
         QP::QF::PUBLISH(evt, this);
     }
 
@@ -92,6 +98,7 @@ namespace runtime::actors
     {
         (void)e;
         std::printf("[SystemAO] Initializing SystemAO\n");
+        subscribe(static_cast<QP::QSignal>(Signals::CONFIG_CHANGED_SIG));
         return tran(&alive);
     }
 
@@ -169,9 +176,15 @@ namespace runtime::actors
         case Q_ENTRY_SIG:
         {
             std::printf("[SystemAO] State: READING_CONFIG\n");
-            auto *const loadReqEvt =
-                Q_NEW(QP::QEvt, static_cast<QP::QSignal>(Signals::CONFIG_LOAD_REQ_SIG));
-            POST(loadReqEvt, this);
+            // No self-POST here: this entry also runs inside QActive::start(),
+            // before the FreeRTOS task exists. The event arrives on the next tick.
+            configLoadTimer_.armX(CONFIG_LOAD_DELAY_TICKS, 0U);
+            return Q_HANDLED();
+        }
+
+        case Q_EXIT_SIG:
+        {
+            configLoadTimer_.disarm();
             return Q_HANDLED();
         }
 
@@ -277,6 +290,32 @@ namespace runtime::actors
         }
 
         case Signals::CONFIG_CHANGED_SIG:
+        {
+            auto const &settings = *Q_EVT_CAST(ConfigurationSettingsEvt);
+            if (settings.language >= configuration::Language::count ||
+                settings.screensaverScreen >= configuration::ScreensaverScreen::count ||
+                settings.homeScreen >= configuration::HomeScreen::count)
+            {
+                std::printf("[SystemAO] Ignoring invalid configuration settings update\n");
+                return Q_HANDLED();
+            }
+
+            auto updatedConfiguration = activeConfiguration_;
+            updatedConfiguration.language = settings.language;
+            updatedConfiguration.screensaverScreen = settings.screensaverScreen;
+            updatedConfiguration.homeScreen = settings.homeScreen;
+            if (!configStore_.writeConfiguration(updatedConfiguration).has_value())
+            {
+                std::printf("[SystemAO] Failed to save configuration settings\n");
+                raiseCriticalFault(FaultCode::ConfigurationStorageFailure, true);
+                return Q_HANDLED();
+            }
+
+            activeConfiguration_ = updatedConfiguration;
+            notifyDisplayConfigReady();
+            return Q_HANDLED();
+        }
+
         case Signals::PROVISIONING_DONE_SIG:
         {
             (void)tryLoadAndActivateConfig(

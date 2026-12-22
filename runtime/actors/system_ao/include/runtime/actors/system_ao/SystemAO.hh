@@ -4,6 +4,7 @@
 #include <type_traits>
 #include <qpcpp.hpp>
 #include <runtime/actors/common/Signals.hh>
+#include <runtime/actors/common/ConfigurationSettingsEvt.hh>
 #include <runtime/actors/common/interface/SystemRestart.hh>
 #include <configuration/configuration/interface/ConfigurationStore.hh>
 
@@ -36,6 +37,7 @@ namespace runtime::actors
     {
         QP::QEvt base;
         FaultRaisedEvt faultRaised;
+        ConfigurationSettingsEvt configurationSettings;
 
         LargestEvt() noexcept {}
         ~LargestEvt() noexcept = default;
@@ -43,6 +45,8 @@ namespace runtime::actors
 
     static_assert(std::is_trivially_destructible_v<FaultRaisedEvt>,
                   "FaultRaisedEvt must be trivially destructible for QP event pool!");
+    static_assert(std::is_trivially_destructible_v<ConfigurationSettingsEvt>,
+                  "ConfigurationSettingsEvt must be trivially destructible for QP event pool!");
     static_assert(std::is_trivially_destructible_v<LargestEvt>,
                   "LargestEvt must be trivially destructible for QP event pool!");
 
@@ -87,6 +91,7 @@ namespace runtime::actors
         common::interface::SystemRestart &systemRestart_;
         QP::QTimeEvt retryTimer_;
         QP::QTimeEvt operationalStableTimer_;
+        QP::QTimeEvt configLoadTimer_;
 
         configuration::Configuration activeConfiguration_{};
         FaultCode faultCode_{FaultCode::Unknown};

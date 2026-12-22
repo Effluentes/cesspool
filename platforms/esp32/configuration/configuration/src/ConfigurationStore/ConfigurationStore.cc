@@ -20,7 +20,8 @@ namespace esp32::configuration
         inline constexpr char WIFI_CONFIGURATION_KEY[] = "wifi";
         inline constexpr char LANGUAGE_CONFIGURATION_KEY[] = "language";
         inline constexpr char SCREENSAVER_CONFIGURATION_KEY[] = "screensaver";
-        inline constexpr std::uint32_t WIFI_CONFIGURATION_VERSION = 3U;
+        inline constexpr char HOME_SCREEN_CONFIGURATION_KEY[] = "home-screen";
+        inline constexpr std::uint32_t WIFI_CONFIGURATION_VERSION = 4U;
         inline constexpr std::size_t MAX_WIFI_SSID_LENGTH = 32U;
         inline constexpr std::size_t MAX_WIFI_PASSWORD_LENGTH = 64U;
 
@@ -230,10 +231,33 @@ namespace esp32::configuration
                                        : Error::STORAGE_ERROR);
         }
 
+        std::uint8_t storedHomeScreen{};
+        const auto homeScreenResult = nvs_get_u8(
+            handle.get(),
+            detail::HOME_SCREEN_CONFIGURATION_KEY,
+            &storedHomeScreen);
+        auto homeScreen = ::configuration::HomeScreen::tank_level;
+        if (homeScreenResult == ESP_OK)
+        {
+            if (storedHomeScreen >=
+                static_cast<std::uint8_t>(::configuration::HomeScreen::count))
+            {
+                return std::unexpected(Error::INVALID_FORMAT);
+            }
+            homeScreen = static_cast<::configuration::HomeScreen>(storedHomeScreen);
+        }
+        else if (homeScreenResult != ESP_ERR_NVS_NOT_FOUND)
+        {
+            return std::unexpected(homeScreenResult == ESP_ERR_NVS_TYPE_MISMATCH
+                                       ? Error::INVALID_FORMAT
+                                       : Error::STORAGE_ERROR);
+        }
+
         const auto *const credentials = storedData.data() + sizeof(stored);
         ::configuration::Configuration configuration{};
         configuration.language = language;
         configuration.screensaverScreen = screensaverScreen;
+        configuration.homeScreen = homeScreen;
         configuration.wifi.ssid.assign(credentials, stored.ssidLength);
         configuration.wifi.password.assign(credentials + stored.ssidLength, stored.passwordLength);
 
@@ -251,7 +275,9 @@ namespace esp32::configuration
 
         constexpr auto headerSize = sizeof(StoredWifiConfigurationHeader);
         if (ssid.size() > detail::MAX_WIFI_SSID_LENGTH ||
-            password.size() > detail::MAX_WIFI_PASSWORD_LENGTH)
+            password.size() > detail::MAX_WIFI_PASSWORD_LENGTH ||
+            static_cast<std::uint8_t>(configuration.homeScreen) >=
+                static_cast<std::uint8_t>(::configuration::HomeScreen::count))
         {
             return std::unexpected(Error::STORAGE_ERROR);
         }
@@ -281,6 +307,10 @@ namespace esp32::configuration
                 handle.get(),
                 detail::SCREENSAVER_CONFIGURATION_KEY,
                 static_cast<std::uint8_t>(configuration.screensaverScreen)) != ESP_OK ||
+            nvs_set_u8(
+                handle.get(),
+                detail::HOME_SCREEN_CONFIGURATION_KEY,
+                static_cast<std::uint8_t>(configuration.homeScreen)) != ESP_OK ||
             nvs_commit(handle.get()) != ESP_OK)
         {
             return std::unexpected(Error::STORAGE_ERROR);

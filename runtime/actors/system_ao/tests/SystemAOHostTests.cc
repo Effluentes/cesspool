@@ -16,6 +16,7 @@ namespace
     using configuration::Configuration;
     using configuration::interface::ConfigReaderError;
     using configuration::interface::ConfigWriterError;
+    using runtime::actors::ConfigurationSettingsEvt;
     using runtime::actors::Signals;
 
     class DisplayMock final : public human_machine_interface::interface::Display
@@ -23,10 +24,11 @@ namespace
     public:
         void showScreen(
             human_machine_interface::interface::DisplayScreen value,
-            human_machine_interface::interface::DisplayContent const &,
+            human_machine_interface::interface::DisplayContent const &content,
             std::uint8_t) override
         {
             screen = value;
+            title = content.title != nullptr ? content.title : "";
         }
 
         human_machine_interface::interface::DisplayInput readInput() override
@@ -36,6 +38,7 @@ namespace
 
         human_machine_interface::interface::DisplayScreen screen{
             human_machine_interface::interface::DisplayScreen::SPLASH};
+        std::string_view title;
     };
 
     class ConfigurationStoreMock final : public configuration::interface::ConfigurationStore
@@ -50,14 +53,14 @@ namespace
                 readResults.pop_front();
                 if (result.has_value())
                 {
-                    storedConfiguration = result.value();
+                    storedConfiguration_ = result.value();
                 }
                 return result;
             }
 
-            if (storedConfiguration.has_value())
+            if (storedConfiguration_.has_value())
             {
-                return storedConfiguration.value();
+                return storedConfiguration_.value();
             }
             return std::unexpected(ConfigReaderError::CONFIGURATION_NOT_FOUND);
         }
@@ -66,8 +69,17 @@ namespace
             Configuration const &configuration) override
         {
             ++writeCount;
-            storedConfiguration = configuration;
+            if (!writeSucceeds)
+            {
+                return std::unexpected(ConfigWriterError::STORAGE_ERROR);
+            }
+            storedConfiguration_ = configuration;
             return {};
+        }
+
+        std::optional<Configuration> storedConfiguration() const
+        {
+            return storedConfiguration_;
         }
 
         void enqueueRead(std::expected<Configuration, ConfigReaderError> result)
@@ -77,10 +89,11 @@ namespace
 
         std::size_t readCount{0U};
         std::size_t writeCount{0U};
+        bool writeSucceeds{true};
 
     private:
         std::deque<std::expected<Configuration, ConfigReaderError>> readResults;
-        std::optional<Configuration> storedConfiguration;
+        std::optional<Configuration> storedConfiguration_;
     };
 
     class ObserverAO final : public QP::QActive
@@ -104,7 +117,7 @@ namespace
     {
     public:
         explicit Fixture(ConfigurationStoreMock &store)
-            : displayAO(display, displayStore),
+            : displayAO(display),
               systemAO(observerAO, store, restartMock)
         {
             QP::QF::init();
@@ -200,7 +213,6 @@ namespace
         std::array<QP::QEvt const *, 8U> systemQueue{};
         std::array<QP::QEvt const *, 8U> observerQueue{};
         std::array<std::size_t, Signals::MAX_SIG> observedSignalCounts{};
-        ConfigurationStoreMock displayStore;
         DisplayMock display;
         runtime::actors::DisplayAO displayAO;
         ObserverAO observerAO;
@@ -352,6 +364,81 @@ namespace
             "successful retry must leave the display error screen");
     }
 
+    void configurationChangesAreWrittenBySystemAO()
+    {
+        ConfigurationStoreMock store;
+        store.enqueueRead(validConfiguration());
+        Fixture fixture{store};
+
+        fixture.drainSystemQueue();
+        fixture.drainDisplayQueue();
+        fixture.tick(3000U);
+        fixture.drainDisplayQueue();
+
+        auto *const settings =
+            Q_NEW(ConfigurationSettingsEvt, static_cast<QP::QSignal>(Signals::CONFIG_CHANGED_SIG));
+        settings->language = configuration::Language::polish;
+        settings->screensaverScreen = configuration::ScreensaverScreen::sensors;
+        settings->homeScreen = configuration::HomeScreen::sensors;
+        QP::QF::PUBLISH(settings, &fixture.displayAO);
+        fixture.drainSystemQueue();
+        fixture.drainDisplayQueue();
+
+        const auto storedConfiguration = store.storedConfiguration();
+        check(store.readCount == 1U, "only SystemAO should read configuration storage");
+        check(store.writeCount == 1U, "SystemAO must persist settings updates");
+        check(storedConfiguration.has_value(), "updated configuration must be stored");
+        check(
+            storedConfiguration->language == configuration::Language::polish,
+            "language update must be persisted");
+        check(
+            storedConfiguration->screensaverScreen == configuration::ScreensaverScreen::sensors,
+            "screensaver update must be persisted");
+        check(
+            storedConfiguration->homeScreen == configuration::HomeScreen::sensors,
+            "home screen update must be persisted");
+        check(
+            fixture.publishedSignalCount(Signals::CONFIG_LOADED_SIG) == 2U,
+            "SystemAO must publish the persisted settings state");
+        check(
+            fixture.display.title == "MENU GLOWNE",
+            "DisplayAO must apply the persisted settings state");
+    }
+
+    void configurationWriteFailureShowsError()
+    {
+        ConfigurationStoreMock store;
+        store.enqueueRead(validConfiguration());
+        store.writeSucceeds = false;
+        Fixture fixture{store};
+
+        fixture.drainSystemQueue();
+        fixture.drainDisplayQueue();
+        fixture.tick(3000U);
+        fixture.drainDisplayQueue();
+
+        auto *const settings =
+            Q_NEW(ConfigurationSettingsEvt, static_cast<QP::QSignal>(Signals::CONFIG_CHANGED_SIG));
+        settings->language = configuration::Language::polish;
+        settings->screensaverScreen = configuration::ScreensaverScreen::sensors;
+        settings->homeScreen = configuration::HomeScreen::sensors;
+        QP::QF::PUBLISH(settings, &fixture.displayAO);
+        fixture.drainSystemQueue();
+        fixture.drainDisplayQueue();
+
+        check(store.writeCount == 1U, "settings updates must be written by SystemAO");
+        check(
+            fixture.publishedSignalCount(Signals::CONFIG_LOADED_SIG) == 1U,
+            "failed writes must not publish the unpersisted settings state");
+        check(
+            fixture.publishedSignalCount(Signals::DISPLAY_SHOW_ERROR_SIG) == 1U,
+            "failed settings writes must publish the error screen request");
+        check(
+            fixture.display.screen == human_machine_interface::interface::DisplayScreen::ERROR,
+            "failed settings writes must display ERROR");
+        check(fixture.hasArmedTimer(), "failed settings writes must schedule recovery");
+    }
+
     void recoveryAttemptsAreCapped()
     {
         ConfigurationStoreMock store;
@@ -445,6 +532,14 @@ namespace
         {
             retryLoadsConfigurationAgain();
         }
+        else if (testName == "configuration-update")
+        {
+            configurationChangesAreWrittenBySystemAO();
+        }
+        else if (testName == "configuration-write-error")
+        {
+            configurationWriteFailureShowsError();
+        }
         else if (testName == "retry-limit")
         {
             recoveryAttemptsAreCapped();
@@ -482,7 +577,7 @@ int main(int argc, char **argv)
 {
     if (argc != 2)
     {
-        std::cerr << "usage: SystemAOHostTests <valid|startup-load|missing|read-error|faulted-reset|retry|retry-limit|stable-reset>\n";
+        std::cerr << "usage: SystemAOHostTests <valid|startup-load|missing|read-error|faulted-reset|retry|configuration-update|configuration-write-error|retry-limit|stable-reset>\n";
         return 2;
     }
 

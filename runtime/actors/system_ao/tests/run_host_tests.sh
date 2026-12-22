@@ -80,7 +80,7 @@ project_includes=(
     -o "${build_dir}/SystemAOHostTests"
 
 status=0
-for test_name in valid startup-load missing read-error faulted-reset retry retry-limit stable-reset; do
+for test_name in valid startup-load missing read-error faulted-reset retry configuration-update configuration-write-error retry-limit stable-reset; do
     if ! "${build_dir}/SystemAOHostTests" "${test_name}"; then
         status=1
     fi

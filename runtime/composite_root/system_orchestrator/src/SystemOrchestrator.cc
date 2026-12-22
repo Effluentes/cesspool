@@ -13,7 +13,7 @@ namespace runtime::composite_root
         actors::common::interface::SystemRestart &systemRestart)
         : provisioningAO_(),
           systemAO_(provisioningAO_.ao, configurationStore, systemRestart),
-          displayAO_(display, configurationStore)
+          displayAO_(display)
     {
     }
 
@@ -22,6 +22,7 @@ namespace runtime::composite_root
     {
         displayAO_.start();
         provisioningAO_.start();
+
         systemAO_.start();
 
         return {};

@@ -11,3 +11,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Removed the placeholder WiFi credentials from first-time configuration. Devices that previously saved the dummy `ssid`/`password` credentials must have NVS erased before provisioning.
 - Erase and reinitialize NVS when initialization reports no free pages or an incompatible version. WiFi credentials are limited to 32-byte SSIDs and 64-byte passwords.
+- Persist the selected home screen as part of the system-owned configuration.
