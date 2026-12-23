@@ -2,5 +2,6 @@
   "idf.portWin": "COM3",
   "idf.currentSetup": "/opt/esp/idf",
   "idf.flashType": "UART",
-  "idf.customExtraVars": {}
+  "idf.customExtraVars": {},
+  "idf.port": "COM4"
 }

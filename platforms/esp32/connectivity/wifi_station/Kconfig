@@ -1,0 +1,18 @@
+menu "Cesspool Wi-Fi"
+
+    config CESSPOOL_WIFI_COUNTRY
+        string "Country code"
+        default "PL"
+        help
+            Two-letter code of the country in which the device is used. It selects the permitted
+            channels and the transmission power until the access point announces its own country.
+            "01" is valid everywhere, but networks on channels 12 and 13 are not found with it.
+
+    config CESSPOOL_PRINT_WIFI_PASSWORD
+        bool "Print the Wi-Fi password on the serial console"
+        default n
+        help
+            For finding errors in first configuration only. Anyone with access to the USB port can
+            read the password. It is never part of uploaded logs. Do not enable it in a release.
+
+endmenu

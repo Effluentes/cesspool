@@ -63,6 +63,9 @@ namespace esp32::connectivity
         void onDriverDisconnected(std::uint8_t reason) noexcept;
         void onDriverGotIp() noexcept;
         void onDriverLostIp() noexcept;
+        // After a network was not found: lists what the radio can see, with names on the console only.
+        void startDiagnosticScan() noexcept;
+        void onDriverScanDone(bool succeeded) noexcept;
 
         ::observability::logs::Logger logger_;
         ::connectivity::wifi::interface::WiFiListener *listener_{nullptr};
@@ -76,5 +79,7 @@ namespace esp32::connectivity
         State state_{State::idle};
         Credentials pending_{};
         std::int64_t disconnectRequestedUs_{0};
+        bool networkMissing_{false};
+        bool scanning_{false};
     };
 } // namespace esp32::connectivity

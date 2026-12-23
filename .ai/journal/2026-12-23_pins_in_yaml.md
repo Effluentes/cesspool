@@ -18,3 +18,13 @@
 
 ## Next step
 - Commit, try Wokwi, then the board: display, direction of the knob, buttons, pairing, Wi-Fi, free heap during HTTPS.
+
+## First run on the board (reported by the user)
+- Pairing with nRF Connect and the provisioning command work. The network was not found (driver reason 201).
+- `CESSPOOL_WIFI_COUNTRY` (default `PL`) added, because the default region of ESP-IDF excludes channels 12 and 13. Whether this was the cause is not confirmed: `build/` still contained the firmware from before the change when the user tested again.
+- `WiFiStation` scans once after a network was not found and logs the number of visible networks and channel, signal and security of the requested one.
+- Result on the board with channels 1 to 13: 9 networks visible, strongest -57 dBm on channel 1, the requested one not among them. The radio works and the channel range was not the cause; the network is not on the air under that name at that place.
+- Afterwards the scan times were set back to the defaults, as the driver demands while Bluetooth is on (not built yet).
+- The scan lists the names of the networks, on the serial console only (`ESP_LOGI`), never in uploaded logs (not built yet).
+- Second result: the network is visible under the expected name (-56 dBm, channel 1, WPA/WPA2), but the comparison with the requested name fails and the driver still reports 201. The earlier conclusion "not on the air" was wrong. The scan now compares names only up to the first zero (not built yet).
+- `WiFiStation::connect()` prints the name it received. `CESSPOOL_PRINT_WIFI_PASSWORD` (off by default, requested by the user, switched on only in the local `sdkconfig`) also prints the password. Both go to the serial console only, never to uploaded logs. Switch it off after the test.
