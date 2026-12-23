@@ -7,6 +7,7 @@ include(CTest)
 set(CMAKE_CXX_STANDARD 26)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 set(ROOT_DIR "${CMAKE_CURRENT_LIST_DIR}/../../../..")
 set(QP_SOURCE_DIR "${ROOT_DIR}/build/_deps/qpcpp-src" CACHE PATH "Path to qpcpp source tree")

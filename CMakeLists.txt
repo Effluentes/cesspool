@@ -1,5 +1,8 @@
 cmake_minimum_required(VERSION 3.22)
 
+# Generate build/compile_commands.json for clangd and clang-tidy.
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake")
 include(composite_root)
 include(add_package)
