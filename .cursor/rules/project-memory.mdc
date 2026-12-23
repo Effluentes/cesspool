@@ -1,0 +1,11 @@
+---
+description: Core file-backed memory, map, and token-efficiency protocol for cesspool
+alwaysApply: true
+---
+
+# File-Backed Context Protocol
+
+1. Read `.ai/MEMORY.md` and `.ai/MAP.md` before exploring; never read/edit `managed_components/` or run broad `Glob` searches.
+2. Follow all Hard Invariants in `AGENTS.md` (no unsolicited builds/tests, no unsolicited dependency/wire-schema changes, terse replies without code echo, plan before >3-file refactors, English-only repo, Hexagonal boundaries, zero heap, C++26 `-Werror`, OpenTelemetry logging, no `std::printf`).
+3. Read deep docs only on demand (`docs/README.md`, `docs/architecture/`, `docs/backlog/improvements.md`, `docs/adr/README.md`).
+4. After substantive work, add `.ai/journal/YYYY-MM-DD_<topic>.md` (linked in `.ai/journal/README.md`) and sync `.ai/MEMORY.md` / `.ai/MAP.md` / `docs/backlog/improvements.md` / `docs/adr/`.

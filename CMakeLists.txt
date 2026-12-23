@@ -45,7 +45,7 @@ if(ESP_32)
   set(EXTRA_COMPONENT_DIRS
       ${MAIN_DIR}
       ${CMAKE_SOURCE_DIR}/platforms/esp32/configuration/configuration
-      # ${CMAKE_SOURCE_DIR}/platforms/esp32/observability
+      ${CMAKE_SOURCE_DIR}/platforms/esp32/observability
       ${CMAKE_SOURCE_DIR}/platforms/esp32/human_machine_interface/display)
   include($ENV{IDF_PATH}/tools/cmake/project.cmake)
   project(cesspool)

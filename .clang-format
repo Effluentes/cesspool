@@ -1,0 +1,26 @@
+---
+Language: Cpp
+Standard: Latest
+BasedOnStyle: Microsoft
+IndentWidth: 4
+TabWidth: 4
+UseTab: Never
+ColumnLimit: 110
+BreakBeforeBraces: Allman
+NamespaceIndentation: All
+IndentCaseLabels: false
+PointerAlignment: Right
+ReferenceAlignment: Right
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+SortIncludes: CaseSensitive
+IncludeBlocks: Preserve
+SpaceAfterCStyleCast: false
+SpaceBeforeParens: ControlStatements
+ConstructorInitializerIndentWidth: 4
+BreakConstructorInitializers: BeforeColon
+AlignConsecutiveAssignments: None
+AlignConsecutiveDeclarations: None
+ReflowComments: false
+...

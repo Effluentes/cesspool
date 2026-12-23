@@ -2,23 +2,27 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstddef>
-#include <cstdio>
 #include <optional>
 #include <ranges>
-#include <runtime/actors/common/Signals.hh>
+#include <utility>
+#include <runtime/actors/common/EventBus.hh>
+#include <runtime/actors/common/TimeTicks.hh>
 
 namespace runtime::actors
 {
     namespace
     {
-        // 3000 ticków przy 1 ms na tick QP.
-        constexpr QP::QTimeEvtCtr TRANSITION_SCREEN_TICKS = 3000U;
-        constexpr QP::QTimeEvtCtr INPUT_POLL_TICKS = 10U;
-        // One minute at 1 ms per QP tick.
-        constexpr QP::QTimeEvtCtr SCREENSAVER_TIMEOUT_TICKS = 60U * 1000U;
+        using namespace std::chrono_literals;
+
+        constexpr QP::QTimeEvtCtr TRANSITION_SCREEN_TICKS = toQpTicks(3s);
+        constexpr QP::QTimeEvtCtr INPUT_POLL_TICKS = toQpTicks(10ms);
+        constexpr QP::QTimeEvtCtr SCREENSAVER_TIMEOUT_TICKS = toQpTicks(1min);
         constexpr std::uint8_t SCREENSAVER_OPTION_COUNT =
-            static_cast<std::uint8_t>(configuration::ScreensaverScreen::count);
+            std::to_underlying(configuration::ScreensaverScreen::count);
+        constexpr std::uint8_t HOME_SCREEN_OPTION_COUNT =
+            std::to_underlying(configuration::HomeScreen::count);
 
         std::uint8_t moveSelection(
             std::uint8_t selection,
@@ -66,7 +70,7 @@ namespace runtime::actors
 
         constexpr const char *PRODUCT_NAME = "CESSPOOL";
 
-        // Kolejnosc wpisow musi odpowiadac enumowi configuration::Language.
+        // Order must match configuration::Language enum values.
         constexpr std::array LANGUAGE_TRANSLATIONS{
             LanguageTranslations{
                 .languageName = "English",
@@ -106,10 +110,13 @@ namespace runtime::actors
                 .settingsMenuItems = {"Ekran glowny", "Jezyk", "Wygaszacz", "Resetuj", "Reset fabryczny", "Aktualizacja"},
                 .screensaverOptions = {"Wylaczony", "Czujniki", "Poziom zbiornika"},
                 .homeScreenMenuItems = {"Menu glowne", "Czujniki", "Poziom zbiornika"}}};
+
         constexpr std::uint8_t SETTINGS_OPTION_COUNT =
             static_cast<std::uint8_t>(LANGUAGE_TRANSLATIONS[0U].settingsMenuItems.size());
         static_assert(
             LANGUAGE_TRANSLATIONS[0U].screensaverOptions.size() == SCREENSAVER_OPTION_COUNT);
+        static_assert(
+            LANGUAGE_TRANSLATIONS[0U].homeScreenMenuItems.size() == HOME_SCREEN_OPTION_COUNT);
 
         constexpr bool allSet(const auto &items)
         {
@@ -157,12 +164,12 @@ namespace runtime::actors
         }();
 
         constexpr std::uint8_t LANGUAGE_COUNT =
-            static_cast<std::uint8_t>(configuration::Language::count);
+            std::to_underlying(configuration::Language::count);
         static_assert(LANGUAGE_TRANSLATIONS.size() == LANGUAGE_COUNT);
 
         const LanguageTranslations &translationsFor(configuration::Language language) noexcept
         {
-            const auto index = static_cast<std::size_t>(language);
+            const auto index = static_cast<std::size_t>(std::to_underlying(language));
             return index < LANGUAGE_TRANSLATIONS.size()
                        ? LANGUAGE_TRANSLATIONS[index]
                        : LANGUAGE_TRANSLATIONS[0U];
@@ -170,10 +177,8 @@ namespace runtime::actors
 
         std::uint8_t languageIndex(configuration::Language language) noexcept
         {
-            const auto index = static_cast<std::size_t>(language);
-            return index < LANGUAGE_TRANSLATIONS.size()
-                       ? static_cast<std::uint8_t>(index)
-                       : 0U;
+            const auto index = std::to_underlying(language);
+            return index < LANGUAGE_TRANSLATIONS.size() ? index : 0U;
         }
 
         std::optional<human_machine_interface::interface::DisplayScreen> screensaverTarget(
@@ -184,28 +189,15 @@ namespace runtime::actors
             switch (screen)
             {
             case configuration::ScreensaverScreen::disabled:
-            {
-                return std::nullopt;
-            }
-            case configuration::ScreensaverScreen::sensors:
-            {
-                return DisplayScreen::SENSORS;
-            }
-            case configuration::ScreensaverScreen::tank_level:
-            {
-                return DisplayScreen::TANK_LEVEL;
-            }
             case configuration::ScreensaverScreen::count:
-            {
+                return std::nullopt;
+            case configuration::ScreensaverScreen::sensors:
+                return DisplayScreen::SENSORS;
+            case configuration::ScreensaverScreen::tank_level:
+                return DisplayScreen::TANK_LEVEL;
+            default:
                 return std::nullopt;
             }
-            default:
-            {
-                break;
-            }
-            }
-
-            return std::nullopt;
         }
 
         configuration::HomeScreen toConfigurationHomeScreen(
@@ -242,97 +234,83 @@ namespace runtime::actors
             }
         }
 
+        std::uint8_t homeScreenSelectionIndex(
+            human_machine_interface::interface::DisplayScreen screen) noexcept
+        {
+            return std::to_underlying(toConfigurationHomeScreen(screen));
+        }
+
         human_machine_interface::interface::DisplayContent localizeScreen(
             human_machine_interface::interface::DisplayScreen screen,
             configuration::Language language) noexcept
         {
+            using DisplayScreen = human_machine_interface::interface::DisplayScreen;
             const auto &translations = translationsFor(language);
             human_machine_interface::interface::DisplayContent content{};
 
             switch (screen)
             {
-            case human_machine_interface::interface::DisplayScreen::ERROR:
-            {
+            case DisplayScreen::ERROR:
                 content.title = translations.errorTitle;
                 content.firstLine = translations.checkSystemStatus;
                 break;
-            }
-            case human_machine_interface::interface::DisplayScreen::SPLASH:
-            {
+            case DisplayScreen::SPLASH:
                 content.title = PRODUCT_NAME;
                 content.firstLine = translations.starting;
                 break;
-            }
-            case human_machine_interface::interface::DisplayScreen::POST_SPLASH:
-            {
+            case DisplayScreen::POST_SPLASH:
                 content.title = PRODUCT_NAME;
                 content.firstLine = translations.systemReady;
                 break;
-            }
-            case human_machine_interface::interface::DisplayScreen::MAIN_MENU:
-            {
+            case DisplayScreen::MAIN_MENU:
                 content.title = translations.mainMenuTitle;
                 content.menuItems = translations.mainMenuItems;
                 break;
-            }
-            case human_machine_interface::interface::DisplayScreen::SENSORS:
-            {
+            case DisplayScreen::SENSORS:
                 content.title = translations.sensorsTitle;
                 content.firstLine = translations.slaveReadings;
                 content.secondLine = translations.noSensorData;
                 break;
-            }
-            case human_machine_interface::interface::DisplayScreen::SETTINGS:
-            {
+            case DisplayScreen::SETTINGS:
                 content.title = translations.settingsTitle;
                 content.menuItems = translations.settingsMenuItems;
                 break;
-            }
-            case human_machine_interface::interface::DisplayScreen::SCREENSAVER_SETTINGS:
-            {
+            case DisplayScreen::SCREENSAVER_SETTINGS:
                 content.title = translations.screensaverTitle;
                 content.menuItems = translations.screensaverOptions;
                 break;
-            }
-            case human_machine_interface::interface::DisplayScreen::LANGUAGE_SETTINGS:
-            {
+            case DisplayScreen::LANGUAGE_SETTINGS:
                 content.title = translations.languageTitle;
                 content.menuItems = LANGUAGE_NAMES;
                 break;
-            }
-            case human_machine_interface::interface::DisplayScreen::HOME_SCREEN_SETTINGS:
-            {
+            case DisplayScreen::HOME_SCREEN_SETTINGS:
                 content.title = translations.homeScreenTitle;
                 content.menuItems = translations.homeScreenMenuItems;
                 break;
-            }
-            case human_machine_interface::interface::DisplayScreen::TANK_LEVEL:
-            {
+            case DisplayScreen::TANK_LEVEL:
                 content.title = translations.tankLevelTitle;
                 content.firstLine = translations.noSensorData;
                 break;
-            }
-            case human_machine_interface::interface::DisplayScreen::FIRST_CONFIGURATION:
-            {
+            case DisplayScreen::FIRST_CONFIGURATION:
                 content.title = PRODUCT_NAME;
                 break;
-            }
             default:
-            {
                 break;
-            }
             }
 
             return content;
         }
     } // namespace
 
-    DisplayAO::DisplayAO(human_machine_interface::interface::Display &display) noexcept
+    DisplayAO::DisplayAO(
+        human_machine_interface::interface::Display &display,
+        observability::logs::LogEmitter logEmitter) noexcept
         : QP::QActive(Q_STATE_CAST(&DisplayAO::initial)),
           display_(display),
-          transitionTimer_(this, static_cast<QP::QSignal>(Signals::TRANSITION_TIMEOUT_SIG), 0U),
-          inputTimer_(this, static_cast<QP::QSignal>(Signals::DISPLAY_INPUT_POLL_SIG), 0U),
-          screensaverTimer_(this, static_cast<QP::QSignal>(Signals::SCREENSAVER_TIMEOUT_SIG), 0U)
+          logger_(observability::logs::scopes::DISPLAY_AO, logEmitter),
+          transitionTimer_(this, std::to_underlying(Signals::TRANSITION_TIMEOUT_SIG), 0U),
+          inputTimer_(this, std::to_underlying(Signals::DISPLAY_INPUT_POLL_SIG), 0U),
+          screensaverTimer_(this, std::to_underlying(Signals::SCREENSAVER_TIMEOUT_SIG), 0U)
     {
     }
 
@@ -384,12 +362,24 @@ namespace runtime::actors
 
     void DisplayAO::publishConfigurationUpdate()
     {
-        auto *const event =
-            Q_NEW(ConfigurationSettingsEvt, static_cast<QP::QSignal>(Signals::CONFIG_CHANGED_SIG));
-        event->language = language_;
-        event->screensaverScreen = screensaverScreen_;
-        event->homeScreen = toConfigurationHomeScreen(homeScreen_);
-        QP::QF::PUBLISH(event, this);
+        bus::publish<Signals::CONFIG_CHANGED_SIG>(
+            this,
+            [this](ConfigurationSettingsEvt &event) noexcept
+            {
+                event.language = language_;
+                event.screensaverScreen = screensaverScreen_;
+                event.homeScreen = toConfigurationHomeScreen(homeScreen_);
+            });
+    }
+
+    void DisplayAO::publishSystemResetRequest()
+    {
+        bus::publish<Signals::SYSTEM_RESET_REQ_SIG>(this);
+    }
+
+    void DisplayAO::publishFactoryResetRequest()
+    {
+        bus::publish<Signals::FACTORY_RESET_REQ_SIG>(this);
     }
 
     void DisplayAO::resetScreensaverTimer()
@@ -401,6 +391,38 @@ namespace runtime::actors
         else
         {
             screensaverTimer_.disarm();
+        }
+    }
+
+    QP::QState DisplayAO::transitionToHomeScreen()
+    {
+        if (homeScreen_ == human_machine_interface::interface::DisplayScreen::MAIN_MENU)
+        {
+            return tran(&DisplayAO::menu);
+        }
+        return tran(&DisplayAO::home);
+    }
+
+    QP::QState DisplayAO::returnToScreensaverView()
+    {
+        switch (screensaverReturnView_)
+        {
+        case View::menu:
+            return tran(&DisplayAO::menu);
+        case View::sensors:
+            return tran(&DisplayAO::sensors);
+        case View::settings:
+            return tran(&DisplayAO::settings);
+        case View::screensaverSettings:
+            return tran(&DisplayAO::screensaverSettings);
+        case View::languageSettings:
+            return tran(&DisplayAO::languageSettings);
+        case View::homeScreenSettings:
+            return tran(&DisplayAO::homeScreenSettings);
+        case View::home:
+            return tran(&DisplayAO::home);
+        default:
+            return tran(&DisplayAO::menu);
         }
     }
 
@@ -417,10 +439,11 @@ namespace runtime::actors
     Q_STATE_DEF(DisplayAO, initial)
     {
         (void)e;
-        subscribe(static_cast<QP::QSignal>(Signals::CONFIG_LOADED_SIG));
-        subscribe(static_cast<QP::QSignal>(Signals::DISPLAY_SHOW_FIRST_CONFIGURATION_SIG));
-        subscribe(static_cast<QP::QSignal>(Signals::DISPLAY_SHOW_ERROR_SIG));
-        std::printf("[DisplayAO] Initializing DisplayAO\n");
+        bus::subscribe<Signals::CONFIG_LOADED_SIG>(*this);
+        bus::subscribe<Signals::DISPLAY_SHOW_FIRST_CONFIGURATION_SIG>(*this);
+        bus::subscribe<Signals::DISPLAY_SHOW_ERROR_SIG>(*this);
+        bus::subscribe<Signals::DISPLAY_SHOW_MENU_SIG>(*this);
+        logger_.info("Initializing DisplayAO");
         return tran(&DisplayAO::splash);
     }
 
@@ -430,20 +453,20 @@ namespace runtime::actors
         {
         case Q_ENTRY_SIG:
         {
-            std::printf("[DisplayAO] State: SPLASH\n");
+            logger_.info("State: SPLASH");
             return Q_HANDLED();
         }
 
         case Q_INIT_SIG:
         {
-            std::printf("[DisplayAO] State: SPLASH - INIT\n");
+            logger_.debug("State: SPLASH - INIT");
             renderScreen(human_machine_interface::interface::DisplayScreen::SPLASH);
             return Q_HANDLED();
         }
 
         case Signals::CONFIG_LOADED_SIG:
         {
-            std::printf("[DisplayAO] CONFIG_LOADED_SIG -> POST_SPLASH\n");
+            logger_.info("CONFIG_LOADED_SIG -> POST_SPLASH");
             applyConfiguration(*Q_EVT_CAST(ConfigurationSettingsEvt));
             return tran(&DisplayAO::postSplash);
         }
@@ -455,13 +478,13 @@ namespace runtime::actors
 
         case Signals::DISPLAY_SHOW_FIRST_CONFIGURATION_SIG:
         {
-            std::printf("[DisplayAO] DISPLAY_SHOW_FIRST_CONFIGURATION_SIG\n");
+            logger_.info("DISPLAY_SHOW_FIRST_CONFIGURATION_SIG");
             return tran(&DisplayAO::firstConfiguration);
         }
 
         case Signals::DISPLAY_SHOW_MENU_SIG:
         {
-            std::printf("[DisplayAO] DISPLAY_SHOW_MENU_SIG\n");
+            logger_.info("DISPLAY_SHOW_MENU_SIG");
             return tran(&DisplayAO::operational);
         }
 
@@ -478,7 +501,7 @@ namespace runtime::actors
         {
         case Q_ENTRY_SIG:
         {
-            std::printf("[DisplayAO] State: POST_SPLASH (3s)\n");
+            logger_.info("State: POST_SPLASH (3s)");
             renderScreen(human_machine_interface::interface::DisplayScreen::POST_SPLASH);
             transitionTimer_.armX(TRANSITION_SCREEN_TICKS, 0U);
             return Q_HANDLED();
@@ -492,7 +515,7 @@ namespace runtime::actors
 
         case Signals::TRANSITION_TIMEOUT_SIG:
         {
-            std::printf("[DisplayAO] POST_SPLASH finished -> OPERATIONAL\n");
+            logger_.info("POST_SPLASH finished -> OPERATIONAL");
             return tran(&DisplayAO::operational);
         }
 
@@ -505,7 +528,7 @@ namespace runtime::actors
 
         case Signals::DISPLAY_SHOW_FIRST_CONFIGURATION_SIG:
         {
-            std::printf("[DisplayAO] DISPLAY_SHOW_FIRST_CONFIGURATION_SIG\n");
+            logger_.info("DISPLAY_SHOW_FIRST_CONFIGURATION_SIG");
             return tran(&DisplayAO::firstConfiguration);
         }
 
@@ -525,6 +548,37 @@ namespace runtime::actors
     {
         switch (e->sig)
         {
+        case Q_INIT_SIG:
+        {
+            return tran(&DisplayAO::interactive);
+        }
+
+        case Signals::DISPLAY_SHOW_FIRST_CONFIGURATION_SIG:
+        {
+            return tran(&DisplayAO::firstConfiguration);
+        }
+
+        case Signals::DISPLAY_SHOW_ERROR_SIG:
+        {
+            return tran(&DisplayAO::error);
+        }
+
+        case Signals::DISPLAY_SHOW_MENU_SIG:
+        {
+            return tran(&DisplayAO::menu);
+        }
+
+        default:
+        {
+            return super(&QP::QHsm::top);
+        }
+        }
+    }
+
+    Q_STATE_DEF(DisplayAO, interactive)
+    {
+        switch (e->sig)
+        {
         case Q_ENTRY_SIG:
         {
             resetScreensaverTimer();
@@ -539,7 +593,7 @@ namespace runtime::actors
 
         case Q_INIT_SIG:
         {
-            return tran(&DisplayAO::menu);
+            return transitionToHomeScreen();
         }
 
         case Signals::SCREENSAVER_TIMEOUT_SIG:
@@ -560,24 +614,9 @@ namespace runtime::actors
             return Q_HANDLED();
         }
 
-        case Signals::DISPLAY_SHOW_FIRST_CONFIGURATION_SIG:
-        {
-            return tran(&DisplayAO::firstConfiguration);
-        }
-
-        case Signals::DISPLAY_SHOW_ERROR_SIG:
-        {
-            return tran(&DisplayAO::error);
-        }
-
-        case Signals::DISPLAY_SHOW_MENU_SIG:
-        {
-            return tran(&DisplayAO::menu);
-        }
-
         default:
         {
-            return super(&QP::QHsm::top);
+            return super(&DisplayAO::operational);
         }
         }
     }
@@ -603,46 +642,24 @@ namespace runtime::actors
             return Q_HANDLED();
         }
 
+        case Signals::CONFIG_LOADED_SIG:
+        {
+            applyConfiguration(*Q_EVT_CAST(ConfigurationSettingsEvt));
+            const auto target = screensaverTarget(screensaverScreen_);
+            if (!target.has_value())
+            {
+                return returnToScreensaverView();
+            }
+            renderScreen(target.value());
+            return Q_HANDLED();
+        }
+
         case Signals::DISPLAY_INPUT_POLL_SIG:
         {
-            const auto input = readOperationalInput();
+            const auto input = display_.readInput();
             if (input != human_machine_interface::interface::DisplayInput::NONE)
             {
-                switch (screensaverReturnView_)
-                {
-                case View::menu:
-                {
-                    return tran(&DisplayAO::menu);
-                }
-                case View::sensors:
-                {
-                    return tran(&DisplayAO::sensors);
-                }
-                case View::settings:
-                {
-                    return tran(&DisplayAO::settings);
-                }
-                case View::screensaverSettings:
-                {
-                    return tran(&DisplayAO::screensaverSettings);
-                }
-                case View::languageSettings:
-                {
-                    return tran(&DisplayAO::languageSettings);
-                }
-                case View::homeScreenSettings:
-                {
-                    return tran(&DisplayAO::homeScreenSettings);
-                }
-                case View::home:
-                {
-                    return tran(&DisplayAO::home);
-                }
-                default:
-                {
-                    break;
-                }
-                }
+                return returnToScreensaverView();
             }
             inputTimer_.armX(INPUT_POLL_TICKS, 0U);
             return Q_HANDLED();
@@ -661,34 +678,8 @@ namespace runtime::actors
         {
         case Q_ENTRY_SIG:
         {
-            std::printf("[DisplayAO] State: FIRST_CONFIGURATION\n");
+            logger_.info("State: FIRST_CONFIGURATION");
             renderScreen(human_machine_interface::interface::DisplayScreen::FIRST_CONFIGURATION);
-            inputTimer_.armX(INPUT_POLL_TICKS, 0U);
-            return Q_HANDLED();
-        }
-
-        case Q_EXIT_SIG:
-        {
-            inputTimer_.disarm();
-            return Q_HANDLED();
-        }
-
-        case Signals::DISPLAY_INPUT_POLL_SIG:
-        {
-            auto const input = display_.readInput();
-            if (input == human_machine_interface::interface::DisplayInput::BACK)
-            {
-                return tran(&DisplayAO::operational);
-            }
-            if (input == human_machine_interface::interface::DisplayInput::HOME)
-            {
-                if (homeScreen_ == human_machine_interface::interface::DisplayScreen::MAIN_MENU)
-                {
-                    return tran(&DisplayAO::operational);
-                }
-                return tran(&DisplayAO::home);
-            }
-            inputTimer_.armX(INPUT_POLL_TICKS, 0U);
             return Q_HANDLED();
         }
 
@@ -755,7 +746,7 @@ namespace runtime::actors
         case Q_ENTRY_SIG:
         {
             activeView_ = View::menu;
-            std::printf("[DisplayAO] State: MENU\n");
+            logger_.debug("State: MENU");
             renderScreen(
                 human_machine_interface::interface::DisplayScreen::MAIN_MENU,
                 mainMenuSelection_);
@@ -778,21 +769,11 @@ namespace runtime::actors
             {
                 return mainMenuSelection_ == 0U ? tran(&DisplayAO::sensors) : tran(&DisplayAO::settings);
             }
-            if (input == human_machine_interface::interface::DisplayInput::BACK)
+            if (input == human_machine_interface::interface::DisplayInput::HOME &&
+                homeScreen_ != human_machine_interface::interface::DisplayScreen::MAIN_MENU)
             {
-                inputTimer_.armX(INPUT_POLL_TICKS, 0U);
-                return Q_HANDLED();
-            }
-            if (input == human_machine_interface::interface::DisplayInput::HOME)
-            {
-                if (homeScreen_ == human_machine_interface::interface::DisplayScreen::MAIN_MENU)
-                {
-                    inputTimer_.armX(INPUT_POLL_TICKS, 0U);
-                    return Q_HANDLED();
-                }
                 return tran(&DisplayAO::home);
             }
-
             if (input == human_machine_interface::interface::DisplayInput::NEXT ||
                 input == human_machine_interface::interface::DisplayInput::PREVIOUS)
             {
@@ -804,14 +785,9 @@ namespace runtime::actors
             return Q_HANDLED();
         }
 
-        case Signals::DISPLAY_SHOW_FIRST_CONFIGURATION_SIG:
-        {
-            return tran(&DisplayAO::firstConfiguration);
-        }
-
         default:
         {
-            return super(&DisplayAO::operational);
+            return super(&DisplayAO::interactive);
         }
         }
     }
@@ -843,11 +819,7 @@ namespace runtime::actors
             }
             if (input == human_machine_interface::interface::DisplayInput::HOME)
             {
-                if (homeScreen_ == human_machine_interface::interface::DisplayScreen::MAIN_MENU)
-                {
-                    return tran(&DisplayAO::menu);
-                }
-                return tran(&DisplayAO::home);
+                return transitionToHomeScreen();
             }
             inputTimer_.armX(INPUT_POLL_TICKS, 0U);
             return Q_HANDLED();
@@ -855,7 +827,7 @@ namespace runtime::actors
 
         default:
         {
-            return super(&DisplayAO::operational);
+            return super(&DisplayAO::interactive);
         }
         }
     }
@@ -885,22 +857,29 @@ namespace runtime::actors
             auto const input = readOperationalInput();
             settingsSelection_ = moveSelection(settingsSelection_, SETTINGS_OPTION_COUNT, input);
 
-            if (input == human_machine_interface::interface::DisplayInput::SELECT && settingsSelection_ == 0U)
+            if (input == human_machine_interface::interface::DisplayInput::SELECT)
             {
-                homeScreenSelection_ = homeScreen_ == human_machine_interface::interface::DisplayScreen::MAIN_MENU
-                                           ? 0U
-                                       : homeScreen_ == human_machine_interface::interface::DisplayScreen::SENSORS
-                                           ? 1U
-                                           : 2U;
-                return tran(&DisplayAO::homeScreenSettings);
-            }
-            if (input == human_machine_interface::interface::DisplayInput::SELECT && settingsSelection_ == 1U)
-            {
-                return tran(&DisplayAO::languageSettings);
-            }
-            if (input == human_machine_interface::interface::DisplayInput::SELECT && settingsSelection_ == 2U)
-            {
-                return tran(&DisplayAO::screensaverSettings);
+                switch (settingsSelection_)
+                {
+                case 0U:
+                    return tran(&DisplayAO::homeScreenSettings);
+                case 1U:
+                    return tran(&DisplayAO::languageSettings);
+                case 2U:
+                    return tran(&DisplayAO::screensaverSettings);
+                case 3U:
+                    publishSystemResetRequest();
+                    inputTimer_.armX(INPUT_POLL_TICKS, 0U);
+                    return Q_HANDLED();
+                case 4U:
+                    publishFactoryResetRequest();
+                    inputTimer_.armX(INPUT_POLL_TICKS, 0U);
+                    return Q_HANDLED();
+                default:
+                    // Update (5) pending OTA implementation.
+                    inputTimer_.armX(INPUT_POLL_TICKS, 0U);
+                    return Q_HANDLED();
+                }
             }
             if (input == human_machine_interface::interface::DisplayInput::BACK)
             {
@@ -908,13 +887,8 @@ namespace runtime::actors
             }
             if (input == human_machine_interface::interface::DisplayInput::HOME)
             {
-                if (homeScreen_ == human_machine_interface::interface::DisplayScreen::MAIN_MENU)
-                {
-                    return tran(&DisplayAO::menu);
-                }
-                return tran(&DisplayAO::home);
+                return transitionToHomeScreen();
             }
-
             if (input == human_machine_interface::interface::DisplayInput::NEXT ||
                 input == human_machine_interface::interface::DisplayInput::PREVIOUS)
             {
@@ -928,7 +902,7 @@ namespace runtime::actors
 
         default:
         {
-            return super(&DisplayAO::operational);
+            return super(&DisplayAO::interactive);
         }
         }
     }
@@ -940,7 +914,7 @@ namespace runtime::actors
         case Q_ENTRY_SIG:
         {
             activeView_ = View::screensaverSettings;
-            const auto selectedScreen = static_cast<std::uint8_t>(screensaverScreen_);
+            const auto selectedScreen = std::to_underlying(screensaverScreen_);
             screensaverSelection_ = selectedScreen < SCREENSAVER_OPTION_COUNT ? selectedScreen : 0U;
             renderScreen(
                 human_machine_interface::interface::DisplayScreen::SCREENSAVER_SETTINGS,
@@ -962,9 +936,8 @@ namespace runtime::actors
 
             if (input == human_machine_interface::interface::DisplayInput::SELECT)
             {
-                const auto selectedScreen =
+                screensaverScreen_ =
                     static_cast<configuration::ScreensaverScreen>(screensaverSelection_);
-                screensaverScreen_ = selectedScreen;
                 publishConfigurationUpdate();
                 resetScreensaverTimer();
                 return tran(&DisplayAO::settings);
@@ -975,11 +948,7 @@ namespace runtime::actors
             }
             if (input == human_machine_interface::interface::DisplayInput::HOME)
             {
-                if (homeScreen_ == human_machine_interface::interface::DisplayScreen::MAIN_MENU)
-                {
-                    return tran(&DisplayAO::menu);
-                }
-                return tran(&DisplayAO::home);
+                return transitionToHomeScreen();
             }
             if (input == human_machine_interface::interface::DisplayInput::NEXT ||
                 input == human_machine_interface::interface::DisplayInput::PREVIOUS)
@@ -994,7 +963,7 @@ namespace runtime::actors
 
         default:
         {
-            return super(&DisplayAO::operational);
+            return super(&DisplayAO::interactive);
         }
         }
     }
@@ -1033,9 +1002,6 @@ namespace runtime::actors
                 {
                     language_ = selectedLanguage;
                     publishConfigurationUpdate();
-                    renderScreen(
-                        human_machine_interface::interface::DisplayScreen::LANGUAGE_SETTINGS,
-                        languageSelection_);
                 }
                 return tran(&DisplayAO::settings);
             }
@@ -1045,11 +1011,7 @@ namespace runtime::actors
             }
             if (input == human_machine_interface::interface::DisplayInput::HOME)
             {
-                if (homeScreen_ == human_machine_interface::interface::DisplayScreen::MAIN_MENU)
-                {
-                    return tran(&DisplayAO::menu);
-                }
-                return tran(&DisplayAO::home);
+                return transitionToHomeScreen();
             }
             if (input == human_machine_interface::interface::DisplayInput::NEXT ||
                 input == human_machine_interface::interface::DisplayInput::PREVIOUS)
@@ -1064,7 +1026,7 @@ namespace runtime::actors
 
         default:
         {
-            return super(&DisplayAO::operational);
+            return super(&DisplayAO::interactive);
         }
         }
     }
@@ -1076,6 +1038,7 @@ namespace runtime::actors
         case Q_ENTRY_SIG:
         {
             activeView_ = View::homeScreenSettings;
+            homeScreenSelection_ = homeScreenSelectionIndex(homeScreen_);
             renderScreen(
                 human_machine_interface::interface::DisplayScreen::HOME_SCREEN_SETTINGS,
                 homeScreenSelection_);
@@ -1092,44 +1055,23 @@ namespace runtime::actors
         case Signals::DISPLAY_INPUT_POLL_SIG:
         {
             auto const input = readOperationalInput();
-            homeScreenSelection_ = moveSelection(homeScreenSelection_, 3U, input);
+            homeScreenSelection_ = moveSelection(homeScreenSelection_, HOME_SCREEN_OPTION_COUNT, input);
 
             if (input == human_machine_interface::interface::DisplayInput::SELECT)
             {
-                switch (homeScreenSelection_)
-                {
-                case 0U:
-                {
-                    homeScreen_ = human_machine_interface::interface::DisplayScreen::MAIN_MENU;
-                    break;
-                }
-                case 1U:
-                {
-                    homeScreen_ = human_machine_interface::interface::DisplayScreen::SENSORS;
-                    break;
-                }
-                default:
-                {
-                    homeScreen_ = human_machine_interface::interface::DisplayScreen::TANK_LEVEL;
-                    break;
-                }
-                }
+                homeScreen_ = toDisplayHomeScreen(
+                    static_cast<configuration::HomeScreen>(homeScreenSelection_));
                 publishConfigurationUpdate();
                 return tran(&DisplayAO::settings);
             }
             if (input == human_machine_interface::interface::DisplayInput::BACK)
             {
-                return tran(&DisplayAO::menu);
+                return tran(&DisplayAO::settings);
             }
             if (input == human_machine_interface::interface::DisplayInput::HOME)
             {
-                if (homeScreen_ == human_machine_interface::interface::DisplayScreen::MAIN_MENU)
-                {
-                    return tran(&DisplayAO::menu);
-                }
-                return tran(&DisplayAO::home);
+                return transitionToHomeScreen();
             }
-
             if (input == human_machine_interface::interface::DisplayInput::NEXT ||
                 input == human_machine_interface::interface::DisplayInput::PREVIOUS)
             {
@@ -1143,7 +1085,7 @@ namespace runtime::actors
 
         default:
         {
-            return super(&DisplayAO::operational);
+            return super(&DisplayAO::interactive);
         }
         }
     }
@@ -1179,7 +1121,7 @@ namespace runtime::actors
 
         default:
         {
-            return super(&DisplayAO::operational);
+            return super(&DisplayAO::interactive);
         }
         }
     }

@@ -7,6 +7,7 @@ namespace configuration::interface
 {
     enum class ConfigWriterError
     {
+        INVALID_ARGUMENT,
         STORAGE_ERROR
     };
 
@@ -15,7 +16,9 @@ namespace configuration::interface
     public:
         virtual ~ConfigWriter() = default;
 
-        virtual std::expected<void, ConfigWriterError> writeConfiguration(
+        [[nodiscard]] virtual std::expected<void, ConfigWriterError> writeConfiguration(
             configuration::Configuration const &configuration) = 0;
+
+        [[nodiscard]] virtual std::expected<void, ConfigWriterError> eraseConfiguration() = 0;
     };
 } // namespace configuration::interface

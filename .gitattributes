@@ -1,0 +1,5 @@
+# Use LF everywhere: shell scripts with CRLF do not run in the Linux dev container.
+* text=auto eol=lf
+
+# Vendored components are checksummed, so Git must not alter them.
+managed_components/** -text

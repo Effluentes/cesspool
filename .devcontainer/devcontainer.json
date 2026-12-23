@@ -1,7 +1,10 @@
 {
-	"name": "ESP-IDF QEMU",
+	"name": "Cesspool ESP-IDF",
 	"build": {
-		"dockerfile": "Dockerfile"
+		"dockerfile": "Dockerfile",
+		"args": {
+			"DOCKER_TAG": "v6.1.1"
+		}
 	},
 	"customizations": {
 		"vscode": {
@@ -9,13 +12,25 @@
 				"terminal.integrated.defaultProfile.linux": "bash",
 				"idf.espIdfPath": "/opt/esp/idf",
 				"idf.toolsPath": "/opt/esp",
-				"idf.gitPath": "/usr/bin/git"
+				"idf.gitPath": "/usr/bin/git",
+				"clangd.path": "/usr/local/bin/clangd",
+				"clangd.arguments": [
+					"--compile-commands-dir=${workspaceFolder}/build",
+					"--query-driver=/opt/esp/tools/xtensa-esp-elf/**/xtensa-esp32-elf-*",
+					"--background-index"
+				],
+				"[cpp]": {
+					"editor.defaultFormatter": "llvm-vs-code-extensions.vscode-clangd"
+				}
 			},
 			"extensions": [
 				"espressif.esp-idf-extension",
-				"espressif.esp-idf-web"
+				"espressif.esp-idf-web",
+				"llvm-vs-code-extensions.vscode-clangd",
+				"wokwi.wokwi-vscode"
 			]
 		}
 	},
+	"postCreateCommand": "bash .devcontainer/post-create.sh",
 	"runArgs": ["--privileged"]
 }

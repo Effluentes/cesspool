@@ -1,174 +1,207 @@
-runtime/
-├── CMakeLists.txt
-│
-├── core/
-│   ├── CMakeLists.txt
-│   ├── include/
-│   └── src/
-│
-├── actors/
-│   ├── CMakeLists.txt
-│   │
-│   ├── system/
-│   │   ├── CMakeLists.txt
-│   │   ├── include/
-│   │   │   └── runtime/actors/system/
-│   │   └── src/
-│   │       └── SystemAO.cpp
-│   │
-│   ├── startup/
-│   │   ├── CMakeLists.txt
-│   │   ├── include/
-│   │   └── src/
-│   │
-│   └── watchdog/
-│       ├── CMakeLists.txt
-│       ├── include/
-│       └── src/
-│
-├── event/
-│   ├── CMakeLists.txt
-│   ├── include/
-│   └── src/
-│
-├── timer/
-│   ├── CMakeLists.txt
-│   ├── include/
-│   └── src/
-│
-└── adapters/
-    └── qpcpp/
-        ├── CMakeLists.txt
-        ├── include/
-        └── src/
+# Cesspool
 
+**ESP32 firmware for a cesspool monitoring system, built on Active Objects, hierarchical state machines and a hexagonal architecture.**
 
-# cesspool
-IoT part of project
+![C++26](https://img.shields.io/badge/C%2B%2B-26-00599C?logo=cplusplus&logoColor=white)
+![ESP-IDF 6.x](https://img.shields.io/badge/ESP--IDF-6.x-E7352C?logo=espressif&logoColor=white)
+![Platform: ESP32](https://img.shields.io/badge/platform-ESP32-333333)
+[![License: 0BSD](https://img.shields.io/badge/license-0BSD-green)](./LICENSE)
 
+The goal is a master node that collects tank-level readings from remote sensor nodes over a CC1101 radio link and presents them on a local display. The master node's runtime, user interface and configuration storage are in place. Sensing, radio and network connectivity are still to come; see [Project status](#project-status).
+
+## Contents
+
+- [Project status](#project-status)
+- [Highlights](#highlights)
+- [Architecture](#architecture)
+- [Hardware](#hardware)
+- [Getting started](#getting-started)
+- [Testing](#testing)
+- [Repository layout](#repository-layout)
+- [Documentation](#documentation)
+- [Contributing](#contributing)
+- [License](#license)
+
+## Project status
+
+The project is under active development and is not ready for production use.
+
+| Area | Status | Notes |
+|---|---|---|
+| System lifecycle and fault recovery | Implemented | Bounded retries, controlled reboot, factory reset |
+| Display and menu | Implemented | English and Polish UI, configurable home screen and screensaver |
+| Persistent configuration | Implemented | Single CRC32-protected NVS record |
+| Structured logging | Implemented | OpenTelemetry-aligned records, ESP-IDF console output |
+| Device provisioning (BLE / SoftAP) | Stub | A device without stored configuration stays on the first-configuration screen |
+| Wi-Fi | Skeleton | State machine exists; no ESP32 adapter, not wired in |
+| Sensors, CC1101 radio and slave node | Planned | No live tank measurements yet |
+| OTA update | Planned | Menu entry only |
+| Task watchdog and heartbeats | Planned | |
+
+Details and priorities are in the [technical backlog](./docs/backlog/improvements.md).
+
+## Highlights
+
+- **No shared mutable state between actors.** Each subsystem is a QP/C++ Active Object with its own event queue and run-to-completion processing.
+- **Static event memory.** Events come from two fixed-size pools, and configuration uses fixed-capacity strings. Runtime and domain hot paths do not allocate from the heap.
+- **Compile-time safety.** Signals are bound to their event types, timeouts use `std::chrono`, and duplicate actor priorities are rejected by the compiler.
+- **Portable domain code.** `packages/` contains no QP/C++, FreeRTOS or ESP-IDF headers.
+- **Robust persistence.** Configuration is versioned, validated and checked with CRC32 before use.
+- **Crash diagnostics.** QP assertion details are kept in RTC memory and reported on the next boot.
+- **Strict builds.** Project code is compiled as C++26 with an extensive GCC warning set and `-Werror`.
 
 ## Architecture
-### 1. Ports & Adapters (Hexagonal Architecture)
 
-Each HAL interface (`IGpio`, `IUart`, `ISpi`) is a **Port** — a pure abstraction with no reference to STM32.
-Concrete BSP implementations act as **Adapters**.
+Dependencies point towards the platform-agnostic packages. Concrete hardware types are known only to the composition root.
 
-Unit test mocking takes about **5 lines of code**.
+```mermaid
+flowchart TD
+    master["cesspool/master<br/>Composition root"]
+    runtime["runtime<br/>Active Objects and orchestration"]
+    packages["packages<br/>Domain models and ports"]
+    esp32["platforms/esp32<br/>Hardware adapters"]
+    qp["QP/C++"]
+    idf["ESP-IDF / FreeRTOS"]
 
----
+    master --> runtime
+    master --> esp32
+    runtime --> packages
+    runtime --> qp
+    esp32 -. implements .-> packages
+    esp32 --> idf
+    qp --> idf
+```
 
-### 2. Active Objects (Miro Samek / QP Framework)
+### Active Objects
 
-Instead of mutexes and shared state, each subsystem
-(`Sensor`, `Comms`, `OTA`, `Storage`) runs as its own **thread with an event queue**.
+| Priority | Actor | Responsibility | State |
+|---:|---|---|---|
+| 4 | `SystemAO` | Lifecycle, fault recovery, sole owner of stored configuration | Active |
+| 3 | `ProvisioningAO` | First-time device setup | Started, stub |
+| 2 | `WiFiAO` | Network connectivity | Not wired in |
+| 1 | `DisplayAO` | Screens, menu navigation and user input | Active |
 
-Race conditions are eliminated **by design**.
+A higher number means a higher priority. The QP time base is 1 ms.
 
-This approach is now a **de facto standard in safety-critical embedded systems**
-(automotive, medical devices).
+### System lifecycle
 
----
+```mermaid
+stateDiagram-v2
+    [*] --> initializing
+    initializing --> operational : configuration loaded
+    initializing --> firstConfiguration : configuration missing or invalid
+    firstConfiguration --> operational : provisioning completed
+    initializing --> faulted : storage error
+    operational --> faulted : critical fault
+    faulted --> initializing : retry after 2 s, up to 3 times
+    faulted --> rebooting : unrecoverable or retries exhausted
+    operational --> rebooting : reset requested
+    rebooting --> [*] : hardware restart
+```
 
-### 3. Hierarchical State Machines (HSM)
+This is a simplified view. The complete transition tables are in the [`SystemAO`](./docs/architecture/02_system_ao.md) and [`DisplayAO`](./docs/architecture/03_display_ao.md) documentation.
 
-Each Active Object owns its own **HSM**, e.g.:
+## Hardware
 
-`CommsHsm: Idle → Connecting → Connected → Transmitting → Reconnecting`
+The reference target is an ESP32 DevKitC v4.
 
-Features include:
+| Peripheral | Connection |
+|---|---|
+| SSD1306 128×64 OLED (I²C, `0x3C`) | `SDA` GPIO21, `SCL` GPIO22 |
+| KY-040 rotary encoder | `CLK` GPIO16, `DT` GPIO17, `SW` GPIO18 |
+| `HOME` button | GPIO26, internal pull-up |
+| `BACK` button | GPIO27, internal pull-up |
 
-- nested states
-- history states
-- guaranteed entry/exit actions
+The same circuit is described in [`diagram.json`](./diagram.json) for the [Wokwi](https://wokwi.com/) simulator.
 
-This eliminates **switch/case spaghetti logic**.
+## Getting started
 
----
+### Prerequisites
 
-### 4. Type-Safe Event Bus (Typed Signals)
+- ESP-IDF 6.1.1 with the ESP32 toolchain, or Docker with a Dev Containers-compatible editor
+- Network access for the first build, which downloads QP/C++
 
-Instead of callbacks and `void*`, the system uses **discriminated union signals** derived from `Signal`.
+The [dev container](./.devcontainer/devcontainer.json) is the quickest way to start: open the repository in your editor and choose **Dev Containers: Reopen in Container**. It is based on the official `espressif/idf` image and includes the ESP32 toolchain, host compiler, clangd, clang-format and clang-tidy.
 
-- ISR-safe `publishFromIsr()`
-- Memory allocated from a **static pool**
-- **No malloc after system startup**
+The base image is pinned to ESP-IDF 6.1.1. To move to a newer 6.x release, change `DOCKER_TAG` in `devcontainer.json` and rebuild the container.
 
----
+### Build
 
-### 5. Static Memory Everything
+From the repository root, in a shell with the ESP-IDF environment loaded:
 
-Examples:
+```bash
+idf.py build
+```
 
-- `MessageQueue<T, N>`
-- `EventPool<N>`
-- `Thread<TStack>`
+### Flash and monitor
 
-All sizes are defined as **template parameters**.
+Replace the port with the one used by your board:
 
-The linker knows the exact memory footprint **at compile time**.
+```bash
+idf.py -p /dev/ttyUSB0 flash monitor
+```
 
-Result:
+Press `Ctrl+]` to leave the monitor.
 
-- no heap after startup
-- no fragmentation
-- **deterministic execution time**
+### Simulate
 
----
+Build the firmware, then start the simulator from the Wokwi extension in your editor. [`wokwi.toml`](./wokwi.toml) already points to the build output.
 
-### 6. Composition Root (Manual DI)
+## Testing
 
-The **bootloader** is the only place where concrete types exist.
+Host tests run `SystemAO` and `DisplayAO` on the QP/C++ POSIX port, without ESP32 hardware. They require CMake 3.22 or newer and GCC 14 or newer. The first run downloads Catch2.
 
-The rest of the system operates **only on interfaces**.
+```bash
+bash runtime/actors/system_ao/tests/run_host_tests.sh
+```
 
-Switching from **STM32 → ESP32** requires changing only the **BSP layer**,
-without touching application logic.
+The Catch2 suite covers startup, configuration handling, fault recovery, reset flows, display behaviour, the configuration codec and logging. To run a subset after building, pass a test name or tag:
 
----
+```bash
+./build/system-ao-host-tests/SystemAOHostTests --list-tests
+./build/system-ao-host-tests/SystemAOHostTests "[screensaver]"
+```
 
-### 7. CRTP for Zero-Cost Abstractions
+## Repository layout
 
-(Used in `Thread`, `Queue`, etc.)
+```text
+.
+├── cesspool/master/      Master node entry point and composition root
+├── runtime/
+│   ├── actors/           Active Objects, signals, events and typed event bus
+│   └── composite_root/   Application startup and actor orchestration
+├── packages/             Platform-agnostic domain models and port interfaces
+├── platforms/esp32/      ESP-IDF implementations of the ports
+├── cmake/                Build helpers and compiler flags
+├── docs/                 Architecture, decision records and backlog
+├── diagram.json          Wokwi circuit
+└── wokwi.toml            Wokwi firmware configuration
+```
 
-Instead of `virtual` calls in hot paths, the system uses
-**static polymorphism via templates (CRTP)**.
+## Documentation
 
-On **ARM Cortex-M**, this can be the difference between **~1 cycle vs. dozens of cycles**.
+| Topic | Document |
+|---|---|
+| Documentation index | [docs/README.md](./docs/README.md) |
+| Overview and boot sequence | [01_overview_and_boot.md](./docs/architecture/01_overview_and_boot.md) |
+| System state machine | [02_system_ao.md](./docs/architecture/02_system_ao.md) |
+| Display state machine | [03_display_ao.md](./docs/architecture/03_display_ao.md) |
+| Provisioning, Wi-Fi and event bus | [04_provisioning_and_wifi.md](./docs/architecture/04_provisioning_and_wifi.md) |
+| Configuration storage | [05_configuration_nvs.md](./docs/architecture/05_configuration_nvs.md) |
+| Target architecture | [06_target_architecture_senior.md](./docs/architecture/06_target_architecture_senior.md) |
+| Architectural decisions | [ADR index](./docs/adr/README.md) |
 
-## Driver Architecture and Naming Conventions
+## Contributing
 
-## 1. Ports vs. Adapters (Folder Structure)
-To clearly distinguish between hardware-specific implementations and abstract interfaces, the following naming rules apply:
+Before submitting a change:
 
-- **`components/drivers/` (Ports)**:
-  Named using the pattern `{technology}_{chip}` (e.g., `display_ili9341`, `bluetooth_nimble`).
-  These folders contain the **concrete drivers** that are tightly coupled to the specific hardware (MCU peripheral or external chip).
+1. Read the project rules in [`AGENTS.md`](./AGENTS.md), especially the architectural boundaries and memory constraints.
+2. Format C++ code with the repository's `.clang-format` configuration.
+3. Make sure both `idf.py build` and the host tests pass.
+4. Record significant architectural decisions in [`docs/adr/`](./docs/adr/README.md).
 
-- **`packages/drivers/` (Adapters)**:
-  Named using the abstract technology name only (e.g., `display`, `bluetooth`).
-  These folders contain the **generic abstraction layers** (interfaces, virtual classes, or adapter logic) that the application logic relies upon.
+Code, comments, documentation and commit messages are written in English. Please also read the [Code of Conduct](./CODE_OF_CONDUCT) and the [security policy](./SECURITY).
 
-This structure makes it immediately obvious which elements are **ports** (concrete implementations) and which are **adapters** (abstract contracts), simplifying maintenance and hardware porting.
+## License
 
----
-
-## 2. Subcomponents
-If a component requires additional auxiliary logic (e.g., internal state machines, protocol parsers, or helper utilities), it must reside in a **nested subfolder** within its parent component (e.g., `domain/slave/protocol/`).
-
-Such extensions **must not** be promoted to new top-level packages; they remain encapsulated inside the parent directory. This policy enforces high cohesion, keeps the project root clean, and makes dependencies between closely related modules explicit.
-
----
-
-## 3. CRTP Boundary and Low-Level Hardware Dependencies
-A strict architectural boundary is enforced regarding Curiously Recurring Template Pattern (CRTP) base classes and low-level hardware abstractions:
-
-- Files such as **`SpiBase.hpp`** and **`GpioBase.hpp`** are located in **`components/`**, **not** in `packages/`.
-
-### Rationale
-This decision is made because these base classes either:
-- Directly utilise **ESP-IDF specific types** (e.g., `spi_device_handle_t`, `gpio_num_t`), or
-- Are tightly coupled to the **register-level configuration** or peripheral internals of the target chip.
-
-Consequently, despite being named "Base" or appearing abstract in design, they are **inherently hardware-dependent**. Placing them in `components/` (alongside the concrete ports) rather than in the platform-agnostic `packages/` layer avoids false abstractions and ensures that the adapter layer remains truly portable across different platforms.
-
-### [Example of folder structure](./cesspool_folder_structure.html)
+Released under the [BSD Zero Clause License](./LICENSE). Third-party dependencies, including QP/C++ and u8g2, are covered by their own licenses.

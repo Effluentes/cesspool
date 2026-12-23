@@ -1,0 +1,14 @@
+---
+description: QP/C++ Active Object, EventBus, and timer conventions for runtime/
+globs: runtime/**
+alwaysApply: false
+---
+
+# QP/C++ Runtime Rules
+
+- Use `bus::publish<Sig>`, `bus::post<Sig>`, `bus::subscribe<Sig>` (`EventBus.hh`) and `toQpTicks(std::chrono::milliseconds)` (`TimeTicks.hh`); no raw `Q_NEW` or magic tick counts.
+- Never self-`POST` in `Q_ENTRY_SIG` of startup states (use a 1 ms `QTimeEvt`).
+- Every `QTimeEvt` armed in `Q_ENTRY_SIG` must be disarmed in `Q_EXIT_SIG`.
+- Every payload event must be registered in `EventTraits<Signals>` and `LargestEvt` with `static_assert(std::is_trivially_destructible_v<T>)`.
+- Log only via constructor-injected `observability::logs::Logger` (`Scopes.hh`); never use `std::printf`.
+- Keep Active Object priorities unique and non-zero (`SystemOrchestrator.hh` enforces this at compile time).

@@ -2,29 +2,29 @@
 
 namespace runtime::composite_root
 {
-    namespace
-    {
-        constexpr char logTag[] = "SystemOrchestrator";
-    }
-
     SystemOrchestrator::SystemOrchestrator(
         configuration::interface::ConfigurationStore &configurationStore,
         human_machine_interface::interface::Display &display,
-        actors::common::interface::SystemRestart &systemRestart)
-        : provisioningAO_(),
-          systemAO_(provisioningAO_.ao, configurationStore, systemRestart),
-          displayAO_(display)
+        actors::common::interface::SystemRestart &systemRestart,
+        observability::logs::LogEmitter logEmitter)
+        : display_(display),
+          provisioningAO_(logEmitter),
+          systemAO_(provisioningAO_.ao, configurationStore, systemRestart, logEmitter),
+          displayAO_(display, logEmitter)
     {
     }
 
-    [[nodiscard]] std::expected<void, SystemOrchestratorErrorStatus>
-    SystemOrchestrator::orchestrate()
+    std::expected<void, SystemOrchestratorErrorStatus> SystemOrchestrator::orchestrate()
     {
+        if (!display_.init().has_value())
+        {
+            return std::unexpected(SystemOrchestratorErrorStatus::DisplayStartFailed);
+        }
+
         displayAO_.start();
         provisioningAO_.start();
-
         systemAO_.start();
 
         return {};
     }
-}
+} // namespace runtime::composite_root

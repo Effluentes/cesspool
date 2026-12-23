@@ -9,30 +9,36 @@
 
 namespace observability::logs
 {
-    // Gorąca ścieżka: stempluje czas, kopiuje rekord do bufora kołowego, wraca.
-    // Zero alokacji, zero I/O. Polityka przepełnienia (jawna): odrzucamy NAJNOWSZY
-    // rekord i liczymy straty; drener zgłasza je jako osobny wpis.
-    // Pojemność użyteczna to N-1 (jedno pole odróżnia "pełny" od "pusty").
+    // Hot-path ring buffer sink: stamps monotonic timestamp, copies record, returns immediately.
+    // Zero allocation, zero I/O. Explicit overflow policy: drop newest and increment drop counter.
+    // Usable capacity is N - 1 (one slot distinguishes full from empty).
     template <MonotonicClock Clock, CriticalSection Cs, std::size_t N>
-    class RingSink
+    class RingSink final
     {
-        static_assert(N >= 2, "bufor musi mieć co najmniej 2 pola");
+        static_assert(N >= 2U, "Ring buffer capacity must be at least 2");
 
     public:
-        RingSink(const Clock &clock, Cs &cs) noexcept : clock_{clock}, cs_{cs} {}
-
-        void write(const LogRecord &r) noexcept
+        RingSink(Clock const &clock, Cs &cs) noexcept
+            : clock_{clock},
+              cs_{cs}
         {
-            const std::uint64_t ts = clock_.nowUs(); // poza sekcją krytyczną
+        }
+
+        RingSink(RingSink const &) = delete;
+        RingSink &operator=(RingSink const &) = delete;
+
+        void write(LogRecord const &record) noexcept
+        {
+            const std::uint64_t ts = clock_.nowUs();
             const std::uint32_t key = cs_.enter();
-            const std::size_t next = (head_ + 1) % N;
+            const std::size_t next = (head_ + 1U) % N;
             if (next == tail_)
             {
                 ++dropped_;
             }
             else
             {
-                buf_[head_] = r;
+                buf_[head_] = record;
                 buf_[head_].timestampUs = ts;
                 head_ = next;
             }
@@ -41,12 +47,12 @@ namespace observability::logs
 
         [[nodiscard]] std::optional<LogRecord> pop() noexcept
         {
-            std::optional<LogRecord> out;
+            std::optional<LogRecord> out{};
             const std::uint32_t key = cs_.enter();
             if (tail_ != head_)
             {
                 out = buf_[tail_];
-                tail_ = (tail_ + 1) % N;
+                tail_ = (tail_ + 1U) % N;
             }
             cs_.exit(key);
             return out;
@@ -55,36 +61,36 @@ namespace observability::logs
         [[nodiscard]] std::uint32_t takeDropped() noexcept
         {
             const std::uint32_t key = cs_.enter();
-            const std::uint32_t d = dropped_;
-            dropped_ = 0;
+            const std::uint32_t dropped = dropped_;
+            dropped_ = 0U;
             cs_.exit(key);
-            return d;
+            return dropped;
         }
 
-        // Ograniczona praca na jedno wywołanie (nie zagładza innych zadań).
+        // Bounded drain per call to avoid starving higher-priority tasks.
         template <typename Consumer>
         std::size_t drain(Consumer &&consume, std::size_t maxRecords) noexcept
         {
-            std::size_t n = 0;
-            while (n < maxRecords)
+            std::size_t count = 0U;
+            while (count < maxRecords)
             {
-                auto rec = pop();
-                if (!rec)
+                auto record = pop();
+                if (!record.has_value())
                 {
                     break;
                 }
-                consume(*rec);
-                ++n;
+                consume(*record);
+                ++count;
             }
-            return n;
+            return count;
         }
 
     private:
-        const Clock &clock_;
+        Clock const &clock_;
         Cs &cs_;
         std::array<LogRecord, N> buf_{};
-        std::size_t head_{0};
-        std::size_t tail_{0};
-        std::uint32_t dropped_{0};
+        std::size_t head_{0U};
+        std::size_t tail_{0U};
+        std::uint32_t dropped_{0U};
     };
 } // namespace observability::logs

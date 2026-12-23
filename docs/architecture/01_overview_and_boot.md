@@ -1,0 +1,68 @@
+# 01. Architecture Overview, Hardware & Boot Sequence
+
+> Synced: `2026-12-23`.
+
+## 1. Architectural Layers (Hexagonal / Ports & Adapters)
+
+`cesspool` is an **ESP32 (ESP-IDF)** IoT firmware written in **C++26**, built on **QP/C++** Active Objects and Hierarchical State Machines (pinned commit `435131fdb5ffe5cb383aa16b5cf596a1b462167a`).
+
+- `packages/` — platform-agnostic domain models, binary codecs, and port interfaces (no ESP-IDF / FreeRTOS / u8g2 headers):
+  - `packages/configuration/configuration/` — `FixedString`, `Configuration`, `ConfigurationCodec` (`constexpr` CRC32), `ConfigReader`, `ConfigWriter`, `ConfigurationStore`
+  - `packages/human_machine_interface/display/` — `Display`, `DisplayScreen`, `DisplayInput`, `DisplayContent`
+  - `packages/connectivity/wifi/` — `WiFi` interface (ESP32 adapter pending)
+  - `packages/observability/` — OpenTelemetry-aligned `logs` package (`Logger`, `LogRecord`, `RingSink`, `Scopes`)
+  - `packages/communication/radio/transceivers/cc1101/` — CC1101 transceiver skeleton (not yet wired)
+- `platforms/esp32/` — concrete ESP-IDF hardware adapters:
+  - `platforms/esp32/configuration/configuration/` — NVS v5 `ConfigurationStore`
+  - `platforms/esp32/human_machine_interface/display/` — `Display` (`u8g2` SSD1306 I2C + GPIO)
+  - `platforms/esp32/observability/` — `Esp32MonotonicClock` and `Esp32ConsoleSink` (`ESP_LOG*`)
+- `runtime/` — Active Objects, typed event bus (`EventBus.hh`), `TimeTicks.hh`, `SystemOrchestrator` (compile-time priority uniqueness & `ActiveObjectType` concept), `App` (two static QP event pools).
+- `cesspool/master/` — Master node Composition Root (`src/main.cc`, `RTC_NOINIT_ATTR` crash breadcrumbs, 1 ms `esp_timer`).
+
+## 2. Hardware Pinout (`diagram.json` / `Display.cc`)
+
+| Peripheral | ESP32 Pins | Notes |
+|---|---|---|
+| SSD1306 128×64 OLED (I2C `0x3C`) | `SDA = GPIO21`, `SCL = GPIO22` | `U8G2_ESP32_I2C_CONFIG_DEFAULT()` |
+| KY-040 Rotary Encoder | `CLK = GPIO16`, `DT = GPIO17`, `SW = GPIO18` | Internal pull-up, 10 ms polling |
+| `HOME` button | `GPIO26` | Internal pull-up, 3-sample debounce (~30 ms) |
+| `BACK` button | `GPIO27` | Internal pull-up, 3-sample debounce (~30 ms) |
+
+## 3. Boot Sequence (Step by Step)
+
+```text
+app_main() [cesspool/master/src/main.cc]
+  ├─ 1. Logs esp_reset_reason() and checks RTC_NOINIT_ATTR CrashBreadcrumb
+  ├─ 2. Constructs static singletons:
+  │     - esp32::configuration::ConfigurationStore
+  │     - esp32::human_machine_interface::Display
+  │     - Esp32SystemRestart (esp_restart())
+  │     - SystemOrchestrator(configurationStore, display, systemRestart)
+  │     - App(orchestrator)
+  │
+  ├─ 3. App::run() [runtime/composite_root/app/src/App.cc]
+  │     ├─ QP::QF::init()
+  │     ├─ QP::QF::psInit(subscrSto_, MAX_SIG)
+  │     ├─ QP::QF::poolInit(smallPoolSto_, 32 * sizeof(QEvt))
+  │     ├─ QP::QF::poolInit(mediumPoolSto_, 16 * sizeof(LargestEvt))
+  │     ├─ orchestrator_.orchestrate():
+  │     │    ├─ displayAO_.start()       (prio 1, queue 10, stack 4096 B) -> SPLASH
+  │     │    ├─ provisioningAO_.start()  (prio 3, queue 10, stack 4096 B) -> idle
+  │     │    └─ systemAO_.start()        (prio 4, queue 10, stack 4096 B)
+  │     │         └─ alive -> initializing -> readingConfig -> arms configLoadTimer_ (1 ms)
+  │     └─ QP::QF::run()
+  │          └─ QP::QF::onStartup() -> starts periodic esp_timer "qp_tick" at 1000 us (1 ms)
+  │
+  └─ 4. After 1 ms (first QP tick):
+        configLoadTimer_ delivers CONFIG_LOAD_REQ_SIG to SystemAO -> configuration load begins.
+```
+
+## 4. Active Object Priorities (`Priority.hh`)
+
+| Priority | Enum | Actor | Queue / Stack | Status |
+|---:|---|---|---|---|
+| `0` | `RESERVE_PRIORITY` | — | — | Reserved by QP (enforced via `static_assert`) |
+| `1` | `DISPLAY_AO_PRIORITY` | `DisplayAO` | 10 / 4096 B | Active |
+| `2` | `NETWORK_AO_PRIORITY` | `WiFiAO` | — | HSM skeleton, not yet wired |
+| `3` | `PROVISIONING_AO_PRIORITY` | `ProvisioningAO` | 10 / 4096 B | Started as stub |
+| `4` | `SYSTEM_AO_PRIORITY` | `SystemAO` | 10 / 4096 B | Active (highest priority) |

@@ -1,95 +1,84 @@
 #include "runtime/actors/system_ao/SystemAO.hh"
-#include <cstdio>
+
+#include <chrono>
+#include <utility>
+#include <runtime/actors/common/EventBus.hh>
+#include <runtime/actors/common/TimeTicks.hh>
 
 namespace runtime::actors
 {
     namespace
     {
-        constexpr QP::QTimeEvtCtr CONFIG_LOAD_DELAY_TICKS = 1U;
-        constexpr QP::QTimeEvtCtr RETRY_DELAY_TICKS = 2000U;
-        constexpr QP::QTimeEvtCtr REBOOT_GRACE_TICKS = 200U;
-        constexpr QP::QTimeEvtCtr OPERATIONAL_STABLE_TICKS = 10000U;
+        using namespace std::chrono_literals;
 
-        constexpr unsigned long toHexCode(FaultCode code) noexcept
-        {
-            return static_cast<unsigned long>(code);
-        }
+        constexpr QP::QTimeEvtCtr CONFIG_LOAD_DELAY_TICKS = toQpTicks(1ms);
+        constexpr QP::QTimeEvtCtr RETRY_DELAY_TICKS = toQpTicks(2s);
+        constexpr QP::QTimeEvtCtr REBOOT_GRACE_TICKS = toQpTicks(200ms);
+        constexpr QP::QTimeEvtCtr OPERATIONAL_STABLE_TICKS = toQpTicks(10s);
     } // namespace
 
     SystemAO::SystemAO(
         QP::QActive &provisioningAO,
         configuration::interface::ConfigurationStore &configStore,
-        common::interface::SystemRestart &systemRestart) noexcept
+        common::interface::SystemRestart &systemRestart,
+        observability::logs::LogEmitter logEmitter) noexcept
         : QP::QActive(Q_STATE_CAST(&SystemAO::initial)),
           provisioningAO_(provisioningAO),
           configStore_(configStore),
           systemRestart_(systemRestart),
-          retryTimer_(this, static_cast<QP::QSignal>(Signals::RETRY_TIMEOUT_SIG), 0U),
-          operationalStableTimer_(
-              this,
-              static_cast<QP::QSignal>(Signals::OPERATIONAL_STABLE_SIG),
-              0U),
-          configLoadTimer_(this, static_cast<QP::QSignal>(Signals::CONFIG_LOAD_REQ_SIG), 0U)
+          logger_(observability::logs::scopes::SYSTEM_AO, logEmitter),
+          retryTimer_(this, std::to_underlying(Signals::RETRY_TIMEOUT_SIG), 0U),
+          operationalStableTimer_(this, std::to_underlying(Signals::OPERATIONAL_STABLE_SIG), 0U),
+          configLoadTimer_(this, std::to_underlying(Signals::CONFIG_LOAD_REQ_SIG), 0U)
     {
     }
 
     void SystemAO::raiseCriticalFault(FaultCode code, bool recoverable) noexcept
     {
-        auto *const displayErrorEvt =
-            Q_NEW(QP::QEvt, static_cast<QP::QSignal>(Signals::DISPLAY_SHOW_ERROR_SIG));
-        QP::QF::PUBLISH(displayErrorEvt, this);
-
-        auto *fault = Q_NEW(FaultRaisedEvt, static_cast<QP::QSignal>(Signals::FAULT_RAISED_SIG));
-        fault->faultCode = code;
-        fault->severity = FaultSeverity::Critical;
-        fault->recoverable = recoverable;
-        POST(fault, this);
+        bus::publish<Signals::DISPLAY_SHOW_ERROR_SIG>(this);
+        bus::post<Signals::FAULT_RAISED_SIG>(
+            *this,
+            this,
+            [code, recoverable](FaultRaisedEvt &fault) noexcept
+            {
+                fault.faultCode = code;
+                fault.severity = FaultSeverity::Critical;
+                fault.recoverable = recoverable;
+            });
     }
 
     void SystemAO::notifyDisplayConfigReady() noexcept
     {
-        auto *const evt =
-            Q_NEW(ConfigurationSettingsEvt, static_cast<QP::QSignal>(Signals::CONFIG_LOADED_SIG));
-        evt->language = activeConfiguration_.language;
-        evt->screensaverScreen = activeConfiguration_.screensaverScreen;
-        evt->homeScreen = activeConfiguration_.homeScreen;
-        QP::QF::PUBLISH(evt, this);
+        bus::publish<Signals::CONFIG_LOADED_SIG>(
+            this,
+            [this](ConfigurationSettingsEvt &evt) noexcept
+            {
+                evt.language = activeConfiguration_.language;
+                evt.screensaverScreen = activeConfiguration_.screensaverScreen;
+                evt.homeScreen = activeConfiguration_.homeScreen;
+            });
     }
 
-    SystemAO::ConfigLoadResult SystemAO::tryLoadAndActivateConfig(
-        const char *successMsg,
-        const char *failureMsg) noexcept
+    SystemAO::ConfigLoadResult SystemAO::tryLoadAndActivateConfig() noexcept
     {
         const auto configuration = configStore_.readConfiguration();
         if (!configuration.has_value())
         {
             if (configuration.error() == configuration::interface::ConfigReaderError::STORAGE_ERROR)
             {
-                std::printf("[SystemAO] Configuration storage read failed\n");
+                logger_.error("Configuration storage read failed");
                 return ConfigLoadResult::storageError;
-            }
-            if (failureMsg != nullptr)
-            {
-                std::printf("%s\n", failureMsg);
             }
             return ConfigLoadResult::unavailable;
         }
 
         if (configuration->wifi.ssid.empty())
         {
-            if (failureMsg != nullptr)
-            {
-                std::printf("%s\n", failureMsg);
-            }
             return ConfigLoadResult::unavailable;
         }
 
         activeConfiguration_ = configuration.value();
         hasConfiguration_ = true;
-        if (successMsg != nullptr)
-        {
-            std::printf("%s\n", successMsg);
-        }
         notifyDisplayConfigReady();
         return ConfigLoadResult::activated;
     }
@@ -97,8 +86,10 @@ namespace runtime::actors
     Q_STATE_DEF(SystemAO, initial)
     {
         (void)e;
-        std::printf("[SystemAO] Initializing SystemAO\n");
-        subscribe(static_cast<QP::QSignal>(Signals::CONFIG_CHANGED_SIG));
+        logger_.info("Initializing SystemAO");
+        bus::subscribe<Signals::CONFIG_CHANGED_SIG>(*this);
+        bus::subscribe<Signals::SYSTEM_RESET_REQ_SIG>(*this);
+        bus::subscribe<Signals::FACTORY_RESET_REQ_SIG>(*this);
         return tran(&alive);
     }
 
@@ -108,7 +99,7 @@ namespace runtime::actors
         {
         case Q_ENTRY_SIG:
         {
-            std::printf("[SystemAO] State: ALIVE\n");
+            logger_.info("State: ALIVE");
             return Q_HANDLED();
         }
 
@@ -125,18 +116,35 @@ namespace runtime::actors
             if (fault.severity == FaultSeverity::Warning)
             {
                 warningFaultActive_ = true;
-                std::printf("[SystemAO] Warning fault raised (code=0x%04lX)\n", toHexCode(faultCode_));
+                logger_.warn("Warning fault raised (code={})", std::to_underlying(faultCode_));
                 return Q_HANDLED();
             }
 
             faultRecoverable_ = fault.recoverable;
-            std::printf("[SystemAO] Critical fault raised (code=0x%04lX, recoverable=%d)\n",
-                        toHexCode(faultCode_), faultRecoverable_);
+            logger_.error(
+                "Critical fault raised (code={}, recoverable={})",
+                std::to_underlying(faultCode_),
+                faultRecoverable_);
             return tran(&faulted);
         }
 
         case Signals::SYSTEM_RESET_REQ_SIG:
         {
+            logger_.warn("System reset requested");
+            return tran(&rebooting);
+        }
+
+        case Signals::FACTORY_RESET_REQ_SIG:
+        {
+            logger_.warn("Factory reset requested; erasing stored configuration");
+            if (!configStore_.eraseConfiguration().has_value())
+            {
+                logger_.error("Failed to erase configuration during factory reset");
+                raiseCriticalFault(FaultCode::ConfigurationStorageFailure, false);
+                return Q_HANDLED();
+            }
+            activeConfiguration_ = {};
+            hasConfiguration_ = false;
             return tran(&rebooting);
         }
 
@@ -153,7 +161,7 @@ namespace runtime::actors
         {
         case Q_ENTRY_SIG:
         {
-            std::printf("[SystemAO] State: INITIALIZING\n");
+            logger_.info("State: INITIALIZING");
             return Q_HANDLED();
         }
 
@@ -175,7 +183,7 @@ namespace runtime::actors
         {
         case Q_ENTRY_SIG:
         {
-            std::printf("[SystemAO] State: READING_CONFIG\n");
+            logger_.info("State: READING_CONFIG");
             // No self-POST here: this entry also runs inside QActive::start(),
             // before the FreeRTOS task exists. The event arrives on the next tick.
             configLoadTimer_.armX(CONFIG_LOAD_DELAY_TICKS, 0U);
@@ -190,12 +198,10 @@ namespace runtime::actors
 
         case Signals::CONFIG_LOAD_REQ_SIG:
         {
-            std::printf("[SystemAO] CONFIG_LOAD_REQ_SIG\n");
-            const auto result = tryLoadAndActivateConfig(
-                "[SystemAO] Configuration loaded successfully; starting system",
-                "[SystemAO] Configuration missing or invalid -> first configuration");
+            const auto result = tryLoadAndActivateConfig();
             if (result == ConfigLoadResult::activated)
             {
+                logger_.info("Configuration loaded; entering OPERATIONAL");
                 return tran(&operational);
             }
             if (result == ConfigLoadResult::storageError)
@@ -203,6 +209,7 @@ namespace runtime::actors
                 raiseCriticalFault(FaultCode::ConfigurationStorageFailure, true);
                 return Q_HANDLED();
             }
+            logger_.warn("Configuration missing or invalid; entering FIRST_CONFIGURATION");
             return tran(&firstConfiguration);
         }
 
@@ -219,22 +226,16 @@ namespace runtime::actors
         {
         case Q_ENTRY_SIG:
         {
-            std::printf("[SystemAO] State: FIRST_CONFIGURATION\n");
-            auto *const firstConfigurationEvt =
-                Q_NEW(QP::QEvt, static_cast<QP::QSignal>(Signals::DISPLAY_SHOW_FIRST_CONFIGURATION_SIG));
-            QP::QF::PUBLISH(firstConfigurationEvt, this);
-            //  TODO [Bluetooth provisioning]:
-            //  provisioningAO_.POST(
-            //      Q_NEW(QP::QEvt, static_cast<QP::QSignal>(Signals::BLE_PROVISIONING_START_REQ_SIG)),
-            //      this);
+            logger_.info("State: FIRST_CONFIGURATION");
+            bus::publish<Signals::DISPLAY_SHOW_FIRST_CONFIGURATION_SIG>(this);
+            // TODO [Bluetooth provisioning]:
+            // bus::post<Signals::CONFIGURATION_MISSING_SIG>(provisioningAO_, this);
             return Q_HANDLED();
         }
 
         case Signals::PROVISIONING_DONE_SIG:
         {
-            const auto result = tryLoadAndActivateConfig(
-                "[SystemAO] Initial configuration saved; starting system",
-                "[SystemAO] Provisioning completed without a valid configuration");
+            const auto result = tryLoadAndActivateConfig();
             if (result == ConfigLoadResult::storageError)
             {
                 raiseCriticalFault(FaultCode::ConfigurationStorageFailure, true);
@@ -242,16 +243,18 @@ namespace runtime::actors
             }
             if (result != ConfigLoadResult::activated)
             {
+                logger_.error("Provisioning completed without a valid configuration");
                 raiseCriticalFault(FaultCode::ProvisioningInvalidConfiguration, true);
                 return Q_HANDLED();
             }
+            logger_.info("Initial configuration saved; entering OPERATIONAL");
             return tran(&operational);
         }
 
         case Signals::PROVISIONING_FAILED_SIG:
         case Signals::PROVISIONING_CANCELLED_SIG:
         {
-            std::printf("[SystemAO] Initial provisioning failed or cancelled\n");
+            logger_.warn("Initial provisioning failed or cancelled");
             raiseCriticalFault(FaultCode::ProvisioningAborted, true);
             return Q_HANDLED();
         }
@@ -269,7 +272,7 @@ namespace runtime::actors
         {
         case Q_ENTRY_SIG:
         {
-            std::printf("[SystemAO] State: OPERATIONAL\n");
+            logger_.info("State: OPERATIONAL");
             operationalStableTimer_.armX(OPERATIONAL_STABLE_TICKS, 0U);
             return Q_HANDLED();
         }
@@ -283,20 +286,18 @@ namespace runtime::actors
         case Signals::RECONFIGURE_REQ_SIG:
         {
             // TODO [Bluetooth / reconfiguration]:
-            // provisioningAO_.POST(
-            //     Q_NEW(QP::QEvt, static_cast<QP::QSignal>(Signals::PROVISIONING_RECONFIGURE_SIG)),
-            //     this);
+            // bus::post<Signals::PROVISIONING_RECONFIGURE_SIG>(provisioningAO_, this);
             return Q_HANDLED();
         }
 
         case Signals::CONFIG_CHANGED_SIG:
         {
             auto const &settings = *Q_EVT_CAST(ConfigurationSettingsEvt);
-            if (settings.language >= configuration::Language::count ||
-                settings.screensaverScreen >= configuration::ScreensaverScreen::count ||
-                settings.homeScreen >= configuration::HomeScreen::count)
+            if (!configuration::isValid(settings.language) ||
+                !configuration::isValid(settings.screensaverScreen) ||
+                !configuration::isValid(settings.homeScreen))
             {
-                std::printf("[SystemAO] Ignoring invalid configuration settings update\n");
+                logger_.warn("Ignoring invalid configuration settings update");
                 return Q_HANDLED();
             }
 
@@ -306,28 +307,34 @@ namespace runtime::actors
             updatedConfiguration.homeScreen = settings.homeScreen;
             if (!configStore_.writeConfiguration(updatedConfiguration).has_value())
             {
-                std::printf("[SystemAO] Failed to save configuration settings\n");
+                logger_.error("Failed to save configuration settings");
                 raiseCriticalFault(FaultCode::ConfigurationStorageFailure, true);
                 return Q_HANDLED();
             }
 
             activeConfiguration_ = updatedConfiguration;
             notifyDisplayConfigReady();
+            logger_.info("Configuration settings persisted");
             return Q_HANDLED();
         }
 
         case Signals::PROVISIONING_DONE_SIG:
         {
-            (void)tryLoadAndActivateConfig(
-                "[SystemAO] Configuration updated",
-                "[SystemAO] Updated configuration invalid; keeping active configuration");
+            if (tryLoadAndActivateConfig() == ConfigLoadResult::activated)
+            {
+                logger_.info("Configuration updated via provisioning");
+            }
+            else
+            {
+                logger_.warn("Updated configuration invalid; keeping active configuration");
+            }
             return Q_HANDLED();
         }
 
         case Signals::PROVISIONING_FAILED_SIG:
         case Signals::PROVISIONING_CANCELLED_SIG:
         {
-            std::printf("[SystemAO] Reconfiguration aborted or failed; keeping active configuration\n");
+            logger_.warn("Reconfiguration aborted or failed; keeping active configuration");
             return Q_HANDLED();
         }
 
@@ -335,6 +342,7 @@ namespace runtime::actors
         {
             retryAttempts_ = 0U;
             warningFaultActive_ = false;
+            logger_.info("System operational stability reached; retry counter reset");
             return Q_HANDLED();
         }
 
@@ -351,10 +359,11 @@ namespace runtime::actors
         {
         case Q_ENTRY_SIG:
         {
-            std::printf("[SystemAO] State: FAULTED (code=0x%04lX, attempt=%u/%u)\n",
-                        toHexCode(faultCode_),
-                        retryAttempts_,
-                        maxRecoveryAttempts_);
+            logger_.error(
+                "State: FAULTED (code={}, attempt={}/{})",
+                std::to_underlying(faultCode_),
+                retryAttempts_,
+                maxRecoveryAttempts_);
 
             if (faultRecoverable_ && (retryAttempts_ < maxRecoveryAttempts_))
             {
@@ -362,10 +371,8 @@ namespace runtime::actors
             }
             else
             {
-                std::printf("[SystemAO] Unrecoverable fault or max retries reached -> escalating to REBOOT\n");
-                auto *const resetEvt =
-                    Q_NEW(QP::QEvt, static_cast<QP::QSignal>(Signals::SYSTEM_RESET_REQ_SIG));
-                POST(resetEvt, this);
+                logger_.fatal("Unrecoverable fault or max retries reached; escalating to REBOOT");
+                bus::post<Signals::SYSTEM_RESET_REQ_SIG>(*this, this);
             }
             return Q_HANDLED();
         }
@@ -400,7 +407,7 @@ namespace runtime::actors
         {
         case Q_ENTRY_SIG:
         {
-            std::printf("[SystemAO] State: REBOOTING\n");
+            logger_.warn("State: REBOOTING");
             retryTimer_.armX(REBOOT_GRACE_TICKS, 0U);
             return Q_HANDLED();
         }
@@ -413,7 +420,7 @@ namespace runtime::actors
 
         case Signals::RETRY_TIMEOUT_SIG:
         {
-            std::printf("[SystemAO] Executing hardware reset now!\n");
+            logger_.fatal("Executing hardware reset");
             systemRestart_.restart();
             return Q_HANDLED();
         }

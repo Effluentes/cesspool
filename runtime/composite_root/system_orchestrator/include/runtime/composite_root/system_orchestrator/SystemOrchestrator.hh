@@ -1,63 +1,127 @@
 #pragma once
-#include <runtime/actors/system_ao/SystemAO.hh>
+
 #include <array>
+#include <concepts>
+#include <cstddef>
 #include <cstdint>
-#include <utility>
-#include <runtime/actors/common/Priority.hh>
-#include <configuration/configuration/interface/ConfigurationStore.hh>
-#include <runtime/actors/provisioning_ao/ProvisioningAO.hh>
-#include <runtime/actors/display_ao/DisplayAO.hh>
 #include <expected>
+#include <utility>
+#include <configuration/configuration/interface/ConfigurationStore.hh>
+#include <runtime/actors/common/Priority.hh>
+#include <runtime/actors/display_ao/DisplayAO.hh>
+#include <runtime/actors/provisioning_ao/ProvisioningAO.hh>
+#include <runtime/actors/system_ao/SystemAO.hh>
 #include "runtime/composite_root/system_orchestrator/SystemOrchestratorErrorStatus.hh"
 
 namespace runtime::composite_root
 {
-    class SystemOrchestrator
+    namespace detail
+    {
+        template <typename T>
+        concept ActiveObjectType = std::derived_from<T, QP::QActive>;
+
+        template <actors::ActiveObjectPriority... Priorities>
+        [[nodiscard]] consteval bool arePrioritiesUnique() noexcept
+        {
+            constexpr std::array priorities{Priorities...};
+            for (std::size_t i = 0U; i < priorities.size(); ++i)
+            {
+                if (priorities[i] == actors::ActiveObjectPriority::RESERVE_PRIORITY)
+                {
+                    return false;
+                }
+                for (std::size_t j = i + 1U; j < priorities.size(); ++j)
+                {
+                    if (priorities[i] == priorities[j])
+                    {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+    } // namespace detail
+
+    class SystemOrchestrator final
     {
     public:
         explicit SystemOrchestrator(
             configuration::interface::ConfigurationStore &configurationStore,
             human_machine_interface::interface::Display &display,
-            actors::common::interface::SystemRestart &systemRestart);
-        std::expected<void, SystemOrchestratorErrorStatus> orchestrate();
+            actors::common::interface::SystemRestart &systemRestart,
+            observability::logs::LogEmitter logEmitter = {});
+
+        SystemOrchestrator(SystemOrchestrator const &) = delete;
+        SystemOrchestrator &operator=(SystemOrchestrator const &) = delete;
+        SystemOrchestrator(SystemOrchestrator &&) = delete;
+        SystemOrchestrator &operator=(SystemOrchestrator &&) = delete;
+
+        [[nodiscard]] std::expected<void, SystemOrchestratorErrorStatus> orchestrate();
 
     private:
-        template <typename ActiveObjectType, actors::ActiveObjectPriority priority>
-        struct ActiveObject
+        template <
+            detail::ActiveObjectType AO,
+            actors::ActiveObjectPriority Priority,
+            std::size_t QueueCapacity = 10U,
+            std::uint_fast16_t StackSizeBytes = 4096U>
+        struct ManagedActor final
         {
-            using EventQueue = std::array<QP::QEvt const *, 10>;
-            static constexpr std::uint_fast16_t taskStackSizeBytes = 4096;
+            static_assert(
+                Priority != actors::ActiveObjectPriority::RESERVE_PRIORITY,
+                "Priority 0 is reserved by QP/C++");
+            static_assert(QueueCapacity > 0U, "Active object event queue must be non-empty");
+            static_assert(StackSizeBytes >= 1024U, "Active object task stack is too small");
+
+            using EventQueue = std::array<QP::QEvt const *, QueueCapacity>;
 
             template <typename... Args>
-            explicit ActiveObject(Args &&...args)
+            explicit ManagedActor(Args &&...args)
                 : ao(std::forward<Args>(args)...),
                   eventQueue{}
             {
             }
 
-            ActiveObjectType ao;
+            AO ao;
             EventQueue eventQueue;
-
-            void post(QP::QEvt const &event)
-            {
-                ao.POST(&event, &ao);
-            }
 
             void start()
             {
-                static const auto parameters = nullptr;
-                auto **queue_ptr = const_cast<QP::QEvt const **>(eventQueue.data());
+                static constexpr void const *parameters = nullptr;
                 ao.start(
-                    static_cast<std::uint_fast8_t>(priority),
-                    queue_ptr,
-                    eventQueue.size(),
+                    std::to_underlying(Priority),
+                    eventQueue.data(),
+                    static_cast<std::uint_fast16_t>(eventQueue.size()),
                     nullptr,
-                    taskStackSizeBytes,
+                    StackSizeBytes,
                     parameters);
             }
         };
-        ActiveObject<actors::ProvisioningAO, actors::ActiveObjectPriority::PROVISIONING_AO_PRIORITY> provisioningAO_;
-        ActiveObject<actors::SystemAO, actors::ActiveObjectPriority::SYSTEM_AO_PRIORITY> systemAO_;
-        ActiveObject<actors::DisplayAO, actors::ActiveObjectPriority::DISPLAY_AO_PRIORITY> displayAO_;
+
+        static_assert(
+            detail::arePrioritiesUnique<
+                actors::ActiveObjectPriority::PROVISIONING_AO_PRIORITY,
+                actors::ActiveObjectPriority::SYSTEM_AO_PRIORITY,
+                actors::ActiveObjectPriority::DISPLAY_AO_PRIORITY>(),
+            "Active Object priorities must be unique and non-zero");
+
+        human_machine_interface::interface::Display &display_;
+        ManagedActor<
+            actors::ProvisioningAO,
+            actors::ActiveObjectPriority::PROVISIONING_AO_PRIORITY,
+            8U,
+            2048U>
+            provisioningAO_;
+        ManagedActor<
+            actors::SystemAO,
+            actors::ActiveObjectPriority::SYSTEM_AO_PRIORITY,
+            10U,
+            4096U>
+            systemAO_;
+        ManagedActor<
+            actors::DisplayAO,
+            actors::ActiveObjectPriority::DISPLAY_AO_PRIORITY,
+            10U,
+            4096U>
+            displayAO_;
     };
-}
+} // namespace runtime::composite_root

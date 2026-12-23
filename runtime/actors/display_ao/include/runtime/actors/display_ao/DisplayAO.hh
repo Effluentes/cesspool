@@ -2,6 +2,8 @@
 
 #include <cstdint>
 #include <qpcpp.hpp>
+#include <observability/logs/Logger.hh>
+#include <observability/logs/Scopes.hh>
 #include <runtime/actors/common/Signals.hh>
 #include <runtime/actors/common/ConfigurationSettingsEvt.hh>
 #include <human_machine_interface/display/interface/Display.hh>
@@ -11,7 +13,9 @@ namespace runtime::actors
     class DisplayAO final : public QP::QActive
     {
     public:
-        explicit DisplayAO(human_machine_interface::interface::Display &display) noexcept;
+        explicit DisplayAO(
+            human_machine_interface::interface::Display &display,
+            observability::logs::LogEmitter logEmitter = {}) noexcept;
 
         DisplayAO(DisplayAO const &) = delete;
         DisplayAO &operator=(DisplayAO const &) = delete;
@@ -25,6 +29,7 @@ namespace runtime::actors
         Q_STATE_DECL(error);
         Q_STATE_DECL(firstConfiguration);
         Q_STATE_DECL(operational);
+        Q_STATE_DECL(interactive);
         Q_STATE_DECL(screensaver);
         Q_STATE_DECL(menu);
         Q_STATE_DECL(sensors);
@@ -49,10 +54,15 @@ namespace runtime::actors
         void renderActiveView();
         void applyConfiguration(ConfigurationSettingsEvt const &settings) noexcept;
         void publishConfigurationUpdate();
+        void publishSystemResetRequest();
+        void publishFactoryResetRequest();
         void resetScreensaverTimer();
+        QP::QState transitionToHomeScreen();
+        QP::QState returnToScreensaverView();
         human_machine_interface::interface::DisplayInput readOperationalInput();
 
         human_machine_interface::interface::Display &display_;
+        observability::logs::Logger logger_;
         QP::QTimeEvt transitionTimer_;
         QP::QTimeEvt inputTimer_;
         QP::QTimeEvt screensaverTimer_;

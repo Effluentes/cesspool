@@ -1,195 +1,195 @@
 # Telemetry & Observability
 
-## Cel
+## Purpose
 
-Ten moduł definiuje wspólne abstrakcje, formaty danych i mechanizmy integracji dla obserwowalności aplikacji. Ma umożliwiać diagnozowanie zachowania systemu bez uzależniania logiki domenowej od konkretnego dostawcy telemetrii.
+This module defines the shared abstractions, data formats and integration mechanisms for application observability. It should make system behaviour diagnosable without tying domain logic to a specific telemetry vendor.
 
-Projekt obejmuje ESP32-C3 z ESP-IDF i QP/C++, urządzenia komunikujące się przez CC1101, backend w Ruście oraz aplikację Flutter. Architektura powinna uwzględniać zarówno ograniczenia mikrokontrolera, jak i możliwości środowiska serwerowego.
+The project covers the ESP32-C3 with ESP-IDF and QP/C++, devices communicating over CC1101, a Rust backend and a Flutter application. The architecture should account for both the constraints of the microcontroller and the capabilities of the server environment.
 
-## Założenia projektowe
+## Design principles
 
-- **Modułowość:** sygnały obserwowalności są rozdzielone, ale współdzielą stabilne typy i kontekst.
-- **Niski narzut:** instrumentacja nie może blokować krytycznych ścieżek ani powodować niekontrolowanych alokacji.
-- **Ograniczone zasoby:** bufory i kolejki mają określoną pojemność oraz jawną politykę przepełnienia.
-- **Niezależność od dostawcy:** kod domenowy korzysta z abstrakcji, a integracje z bibliotekami i backendami pozostają w adapterach.
-- **Korelacja:** logi, zdarzenia i ślady powinny dawać się powiązać z tą samą operacją, gdy ma to sens.
-- **Kontrolowana szczegółowość:** sampling, poziomy logowania i retencja ograniczają koszty.
-- **Samodiagnostyka:** system mierzy także utratę i opóźnienia własnej telemetrii.
-- **Prywatność:** nie należy bez potrzeby umieszczać danych osobowych, sekretów ani dużych ładunków w logach, etykietach metryk czy baggage.
+- **Modularity:** observability signals are separate but share stable types and context.
+- **Low overhead:** instrumentation must not block critical paths or cause uncontrolled allocations.
+- **Bounded resources:** buffers and queues have a defined capacity and an explicit overflow policy.
+- **Vendor independence:** domain code uses abstractions, while integrations with libraries and backends stay in adapters.
+- **Correlation:** logs, events and traces should be linkable to the same operation where it makes sense.
+- **Controlled verbosity:** sampling, log levels and retention limit costs.
+- **Self-diagnostics:** the system also measures the loss and latency of its own telemetry.
+- **Privacy:** do not put personal data, secrets or large payloads in logs, metric labels or baggage unless necessary.
 
-## Taksonomia danych
+## Data taxonomy
 
-Poniższe kategorie tworzą szerszą taksonomię diagnostyczną. Nie są wszystkie równorzędnymi sygnałami jednego standardu. W terminologii OpenTelemetry podstawowe sygnały obejmują metrics, logs i traces; profiles są rozwijanym sygnałem, baggage służy do propagacji kontekstu, a events można reprezentować jako logi.
+The categories below form a broader diagnostic taxonomy. They are not all equivalent signals of a single standard. In OpenTelemetry terminology, the core signals are metrics, logs and traces; profiles are an evolving signal, baggage is used for context propagation, and events can be represented as logs.
 
-| Kategoria | Co opisuje | Przykłady |
+| Category | What it describes | Examples |
 |---|---|---|
-| **Logs** | Zapis konkretnego zdarzenia wraz z czasem i polami kontekstowymi | `radio.ack_timeout`, `config.accepted` |
-| **Metrics** | Agregaty liczbowe opisujące zachowanie i trendy | liczba retransmisji, czas odpowiedzi, zajętość kolejki |
-| **Traces** | Przebieg pojedynczej operacji przez komponenty | BLE → `SystemAO` → `RadioAO` → slave → backend |
-| **Profiles** | Próbki pokazujące wykorzystanie zasobów przez kod | CPU time, stosy wywołań, alokacje pamięci |
-| **Events** | Znaczące zdarzenia domenowe lub systemowe | `SLAVE_CONNECTED`, `SYSTEM_DEGRADED` |
-| **Context / correlation IDs** | Identyfikatory wiążące dane z jedną operacją | `trace_id`, `span_id`, `operation_id` |
-| **Baggage** | Niewielkie metadane propagowane wraz z kontekstem | typ operacji, identyfikator urządzenia, jeśli bezpieczny i potrzebny |
-| **Exceptions / errors** | Informacje o błędach i ich klasyfikacji | timeout, błąd walidacji, nieobsłużony wyjątek |
-| **Crash reports / dumps** | Dane zebrane przy awarii lub resecie | przyczyna resetu, backtrace, zrzut pamięci, jeśli dostępny |
-| **Audit logs** | Ślad działań wymagających rozliczalności | zmiana konfiguracji, aktualizacja uprawnień |
-| **Diagnostic snapshots** | Stan systemu uchwycony w danym momencie | stan HSM, pamięć, głębokość kolejek |
-| **Flight recorder** | Ograniczony zapis ostatnich zdarzeń przed awarią | ostatnie przejścia stanów i błędy przed resetem |
-| **Resource telemetry** | Wykorzystanie zasobów i presję na zasoby | heap, stosy, CPU, kolejki, task watchdog |
-| **Network / protocol telemetry** | Stan i jakość komunikacji | RSSI, ACK, retransmisje, utracone ramki |
-| **Health / readiness** | Czy komponent działa i jest gotowy do pracy | `RadioAO=ready`, backend niedostępny |
-| **Exemplars** | Odniesienia z wybranych próbek metryk do śladów | próbka opóźnienia wskazująca trace |
-| **Sampling metadata** | Informacja o zasadach wyboru danych | czy trace został zachowany, czy odrzucony |
+| **Logs** | A record of a specific event with a timestamp and contextual fields | `radio.ack_timeout`, `config.accepted` |
+| **Metrics** | Numeric aggregates describing behaviour and trends | number of retransmissions, response time, queue occupancy |
+| **Traces** | The path of a single operation through components | BLE → `SystemAO` → `RadioAO` → slave → backend |
+| **Profiles** | Samples showing how code uses resources | CPU time, call stacks, memory allocations |
+| **Events** | Significant domain or system events | `SLAVE_CONNECTED`, `SYSTEM_DEGRADED` |
+| **Context / correlation IDs** | Identifiers linking data to a single operation | `trace_id`, `span_id`, `operation_id` |
+| **Baggage** | Small metadata propagated with the context | operation type, device identifier if safe and needed |
+| **Exceptions / errors** | Information about errors and their classification | timeout, validation error, unhandled exception |
+| **Crash reports / dumps** | Data collected on a crash or reset | reset reason, backtrace, memory dump if available |
+| **Audit logs** | A trail of actions that require accountability | configuration change, permission update |
+| **Diagnostic snapshots** | System state captured at a given moment | HSM state, memory, queue depth |
+| **Flight recorder** | A bounded record of the last events before a failure | last state transitions and errors before a reset |
+| **Resource telemetry** | Resource usage and resource pressure | heap, stacks, CPU, queues, task watchdog |
+| **Network / protocol telemetry** | State and quality of communication | RSSI, ACK, retransmissions, lost frames |
+| **Health / readiness** | Whether a component is running and ready for work | `RadioAO=ready`, backend unavailable |
+| **Exemplars** | References from selected metric samples to traces | a latency sample pointing to a trace |
+| **Sampling metadata** | Information about data selection rules | whether a trace was kept or dropped |
 
-`Resource telemetry` i `Network / protocol telemetry` są przede wszystkim kategoriami danych, a nie wymaganymi osobnymi modułami implementacyjnymi. Podobnie flight recorder może być mechanizmem opartym na buforze zdarzeń i logów, a nie niezależnym formatem sygnału.
+`Resource telemetry` and `Network / protocol telemetry` are primarily data categories, not required separate implementation modules. Similarly, a flight recorder can be a mechanism based on an event and log buffer rather than an independent signal format.
 
-## Proponowana struktura katalogów
+## Proposed directory structure
 
 ```text
 telemetry/
 ├── README.md
-├── api/                  # stabilne publiczne interfejsy
-├── core/                 # wspólne typy, zegar, identyfikatory, zasoby
-├── logs/                 # API i formatowanie logów
+├── api/                  # stable public interfaces
+├── core/                 # shared types, clock, identifiers, resources
+├── logs/                 # log API and formatting
 ├── metrics/              # counters, gauges, histograms
-├── traces/               # spans i relacje między operacjami
-├── profiles/             # integracja z profilowaniem, gdy dostępna
-├── events/                # typowane zdarzenia diagnostyczne/domenowe
-├── context/               # kontekst operacji i correlation IDs
-├── sampling/              # polityki próbkowania
-├── buffering/             # ograniczone bufory i polityka przepełnienia
-├── exporters/             # konsola, pamięć, storage, sieć
-├── exceptions/            # klasyfikacja i raportowanie błędów
-├── crash_reports/         # integracja z panic/crash diagnostics
-├── audit/                 # audyt zmian i operacji
-├── diagnostics/           # snapshots i flight recorder
-├── health/                # health/readiness i diagnostyka komponentów
-└── CMakeLists.txt         # jeśli katalog jest modułem CMake
+├── traces/               # spans and relationships between operations
+├── profiles/             # profiling integration, when available
+├── events/                # typed diagnostic/domain events
+├── context/               # operation context and correlation IDs
+├── sampling/              # sampling policies
+├── buffering/             # bounded buffers and overflow policy
+├── exporters/             # console, memory, storage, network
+├── exceptions/            # error classification and reporting
+├── crash_reports/         # integration with panic/crash diagnostics
+├── audit/                 # audit of changes and operations
+├── diagnostics/           # snapshots and flight recorder
+├── health/                # component health/readiness and diagnostics
+└── CMakeLists.txt         # if the directory is a CMake module
 ```
 
-Struktura jest propozycją, nie wymogiem tworzenia wszystkich modułów od razu. Zacznij od minimalnego zestawu i dodawaj katalogi, gdy pojawi się konkretna potrzeba.
+This structure is a proposal, not a requirement to create every module at once. Start with a minimal set and add directories when a concrete need arises.
 
-## Znaczenie poszczególnych modułów
+## Role of each module
 
 ### `api/`
 
-Publiczne kontrakty używane przez resztę systemu, np. logger, rejestrator metryk, tracer i kontekst. Interfejsy powinny być małe i nie ujawniać typów ESP-IDF, QP, Rust ani konkretnego dostawcy telemetrii.
+Public contracts used by the rest of the system, such as the logger, metrics recorder, tracer and context. Interfaces should be small and must not expose ESP-IDF, QP or Rust types, or a specific telemetry vendor.
 
 ### `core/`
 
-Wspólne prymitywy: typy identyfikatorów, zegar monotoniczny, identyfikacja komponentu/urządzenia, wspólny model rekordu i wersja schematu. Czas monotoniczny służy do pomiarów czasu trwania; czas ścienny może służyć do korelacji między urządzeniami, jeśli jest wiarygodnie zsynchronizowany.
+Shared primitives: identifier types, a monotonic clock, component/device identification, a common record model and the schema version. Monotonic time is used to measure durations; wall-clock time can be used for correlation between devices if it is reliably synchronized.
 
 ### `logs/`
 
-Ustrukturyzowane zapisy z poziomem ważności, nazwą zdarzenia i polami. Na MCU unikaj kosztownego formatowania w ścieżkach czasu rzeczywistego. Rozważ rejestrowanie kodów zdarzeń i argumentów, a formatowanie wykonuj później.
+Structured records with a severity level, event name and fields. On the MCU, avoid expensive formatting in real-time paths. Consider recording event codes and arguments, and formatting them later.
 
 ### `metrics/`
 
-- **Counter:** wartość monotonicznie rosnąca, np. liczba timeoutów.
-- **Gauge:** wartość chwilowa, np. wolny heap lub głębokość kolejki.
-- **Histogram:** rozkład pomiarów, np. czas odpowiedzi radiowej.
+- **Counter:** a monotonically increasing value, e.g. the number of timeouts.
+- **Gauge:** an instantaneous value, e.g. free heap or queue depth.
+- **Histogram:** a distribution of measurements, e.g. radio response time.
 
-Używaj ograniczonej liczby etykiet. Nie umieszczaj `trace_id`, numerów pakietów ani nieograniczonej liczby identyfikatorów urządzeń jako etykiet metryk o wysokiej kardynalności.
+Use a limited number of labels. Do not use `trace_id`, packet numbers or an unbounded number of device identifiers as high-cardinality metric labels.
 
 ### `traces/`
 
-Spany opisujące operacje i ich relacje. Ślady są szczególnie przydatne do operacji przechodzących przez wiele komponentów. Nie musisz tworzyć pełnego trace dla każdego odczytu czujnika; określ politykę próbkowania.
+Spans describing operations and their relationships. Traces are especially useful for operations that pass through many components. You do not need to create a full trace for every sensor reading; define a sampling policy.
 
 ### `profiles/`
 
-Integracja z profilowaniem CPU, stosów wywołań i alokacji. Możliwości będą inne na serwerze Rust i na ESP32-C3. Profilowanie na MCU powinno być opcjonalne i dobrane do dostępnych narzędzi oraz budżetu CPU/pamięci.
+Integration with CPU, call stack and allocation profiling. The capabilities will differ between the Rust server and the ESP32-C3. Profiling on the MCU should be optional and matched to the available tools and the CPU/memory budget.
 
 ### `events/`
 
-Typowane zdarzenia o znaczeniu dla systemu, np. zmiana stanu HSM, utrata łączności ze slave'em czy przejście do trybu zdegradowanego. Zdarzenia mogą być emitowane do logów, śladów lub lokalnego dziennika; nie muszą stanowić oddzielnego backendu.
+Typed events that are meaningful to the system, e.g. an HSM state change, loss of connection to a slave or a switch to degraded mode. Events can be emitted to logs, traces or a local journal; they do not have to form a separate backend.
 
 ### `context/`
 
-Jawny kontekst operacji z identyfikatorami korelacyjnymi. W systemie embedded unikaj ukrytego globalnego kontekstu, jeśli współbieżne Active Objects mogłyby go nadpisywać. Przekazuj kontekst w zdarzeniu lub komunikacie, gdy jest potrzebny.
+Explicit operation context with correlation identifiers. In an embedded system, avoid hidden global context if concurrent Active Objects could overwrite it. Pass the context in an event or message when it is needed.
 
 ### `baggage`
 
-Metadane propagowane wzdłuż operacji. Stosuj oszczędnie: nie przenoś sekretów, danych osobowych ani dużych struktur. Dla komunikacji radiowej lepszy może być mały, wersjonowany nagłówek protokołu niż przenoszenie całego kontekstu OpenTelemetry.
+Metadata propagated along an operation. Use it sparingly: do not carry secrets, personal data or large structures. For radio communication, a small, versioned protocol header may be better than carrying the entire OpenTelemetry context.
 
 ### `sampling/`
 
-Reguły wyboru śladów i zdarzeń do zachowania. Na urządzeniu wybieraj proste, deterministyczne reguły i ogranicz liczbę rekordów; tail-based sampling zwykle lepiej realizować na backendzie lub collectorze, który widzi zakończony ślad.
+Rules for selecting which traces and events to keep. On the device, choose simple, deterministic rules and limit the number of records; tail-based sampling is usually better done in the backend or a collector that sees the completed trace.
 
 ### `buffering/`
 
-Ograniczone bufory/queues oraz jawna polityka przepełnienia. Określ, które dane można odrzucać, agregować albo nadpisywać. Telemetria nie może blokować krytycznej ścieżki komunikacji.
+Bounded buffers/queues and an explicit overflow policy. Define which data may be dropped, aggregated or overwritten. Telemetry must not block the critical communication path.
 
 ### `exporters/`
 
-Adaptery wysyłające dane do konsoli, pamięci, trwałego storage lub sieci. Logika domenowa nie powinna zależeć od transportu ani backendu telemetrii.
+Adapters that send data to the console, memory, persistent storage or the network. Domain logic should not depend on the transport or the telemetry backend.
 
-### `exceptions/` i `crash_reports/`
+### `exceptions/` and `crash_reports/`
 
-Rozdziel błędy operacyjne od awarii procesu/urządzenia. Nie zakładaj, że po panicu zawsze będzie możliwe zapisanie pełnego backtrace; zależy to od konfiguracji, rodzaju awarii i dostępnej pamięci.
+Separate operational errors from process/device crashes. Do not assume that a full backtrace can always be saved after a panic; this depends on the configuration, the type of failure and the available memory.
 
 ### `audit/`
 
-Dziennik zmian konfiguracji i działań wymagających rozliczalności. Audyt powinien mieć określoną retencję i ochronę przed nieautoryzowaną zmianą; nie jest zamiennikiem zwykłych logów.
+A journal of configuration changes and actions that require accountability. The audit trail should have defined retention and protection against unauthorized modification; it is not a replacement for ordinary logs.
 
 ### `diagnostics/`
 
-Snapshots i flight recorder. Snapshot pokazuje stan w danym momencie, a flight recorder utrzymuje ograniczony bufor ostatnich zdarzeń, który można zachować po wykryciu problemu lub przed kontrolowanym restartem.
+Snapshots and the flight recorder. A snapshot shows the state at a given moment, while a flight recorder maintains a bounded buffer of recent events that can be preserved after a problem is detected or before a controlled restart.
 
 ### `health/`
 
-Stan komponentu, np. `starting`, `ready`, `degraded`, `failed`, oraz przyczyna braku gotowości. Health status powinien być oparty na rzeczywistych warunkach działania, a nie tylko na tym, że zadanie nadal istnieje.
+Component state, e.g. `starting`, `ready`, `degraded`, `failed`, and the reason for not being ready. Health status should be based on actual operating conditions, not just on the fact that the task still exists.
 
-## Zasady implementacyjne dla ESP32-C3 i QP/C++
+## Implementation rules for ESP32-C3 and QP/C++
 
-1. **Bez blokowania:** `RadioAO` nie może czekać na eksport logu przez Wi-Fi. W miarę możliwości rekord trafia do ograniczonego bufora.
-2. **Jawne przepełnienia:** licznik utraconych rekordów, przepełnień bufora i błędów eksportu jest częścią diagnostyki.
-3. **ISR-safe:** w przerwaniach nie wykonuj blokującego I/O, nie alokuj dynamicznie i nie formatuj ciężkich komunikatów.
-4. **Oddziel priorytety:** zwykłe logi można próbkować lub odrzucać; zdarzenia krytyczne powinny mieć inną politykę, z uwzględnieniem ograniczeń pamięci.
-5. **Mierz czas właściwym zegarem:** czas monotoniczny do opóźnień; czas ścienny do korelacji, jeśli synchronizacja jest dostępna.
-6. **Nie mieszaj metryk z identyfikatorami:** metryki powinny mieć niską kardynalność; identyfikatory konkretnych operacji umieszczaj w logach i śladach.
-7. **Wersjonuj formaty:** rekordy przechowywane trwale lub wysyłane między urządzeniami powinny mieć wersję schematu.
-8. **Nie zakładaj pełnego OTel na MCU:** wspólny model danych może być zgodny z konwencjami OpenTelemetry, ale implementacja na ESP32 może być znacznie lżejsza.
-9. **Obserwuj telemetrię:** monitoruj opóźnienie eksportu, liczbę odrzuconych rekordów, wykorzystanie buforów i awarie samego pipeline'u.
-10. **Dbaj o prywatność:** filtruj sekrety i dane wrażliwe, szczególnie w logach, baggage i raportach awarii.
+1. **No blocking:** `RadioAO` must not wait for a log to be exported over Wi-Fi. Where possible, the record goes into a bounded buffer.
+2. **Explicit overflows:** counters of lost records, buffer overflows and export errors are part of the diagnostics.
+3. **ISR-safe:** in interrupts, do not perform blocking I/O, allocate dynamically or format heavy messages.
+4. **Separate priorities:** ordinary logs can be sampled or dropped; critical events should have a different policy that accounts for memory constraints.
+5. **Measure time with the right clock:** monotonic time for latencies; wall-clock time for correlation, if synchronization is available.
+6. **Do not mix metrics with identifiers:** metrics should have low cardinality; put the identifiers of specific operations in logs and traces.
+7. **Version formats:** records that are stored persistently or sent between devices should have a schema version.
+8. **Do not assume full OTel on the MCU:** the common data model can follow OpenTelemetry conventions, but the ESP32 implementation can be much lighter.
+9. **Observe the telemetry:** monitor export latency, the number of dropped records, buffer usage and failures of the pipeline itself.
+10. **Protect privacy:** filter secrets and sensitive data, especially in logs, baggage and crash reports.
 
-## Przykładowe metryki dla systemu radiowego
+## Example metrics for the radio system
 
-| Nazwa | Typ | Znaczenie |
+| Name | Type | Meaning |
 |---|---|---|
-| `radio_tx_total` | Counter | Łączna liczba transmisji |
-| `radio_tx_retries_total` | Counter | Liczba retransmisji |
-| `radio_ack_timeout_total` | Counter | Liczba timeoutów ACK |
-| `radio_ack_duration_ms` | Histogram | Rozkład czasu oczekiwania na ACK |
-| `radio_rssi_dbm` | Gauge | Ostatni pomiar RSSI |
-| `runtime_queue_depth` | Gauge | Aktualna głębokość kolejki |
-| `runtime_queue_overflow_total` | Counter | Liczba przepełnień kolejek |
-| `telemetry_dropped_records_total` | Counter | Liczba odrzuconych rekordów telemetrii |
-| `sensor_sample_age_ms` | Gauge | Wiek najstarszej/aktualnej próbki według zdefiniowanej semantyki |
-| `system_state_changes_total` | Counter | Liczba zmian stanów systemu |
+| `radio_tx_total` | Counter | Total number of transmissions |
+| `radio_tx_retries_total` | Counter | Number of retransmissions |
+| `radio_ack_timeout_total` | Counter | Number of ACK timeouts |
+| `radio_ack_duration_ms` | Histogram | Distribution of ACK wait time |
+| `radio_rssi_dbm` | Gauge | Last RSSI measurement |
+| `runtime_queue_depth` | Gauge | Current queue depth |
+| `runtime_queue_overflow_total` | Counter | Number of queue overflows |
+| `telemetry_dropped_records_total` | Counter | Number of dropped telemetry records |
+| `sensor_sample_age_ms` | Gauge | Age of the oldest/current sample according to the defined semantics |
+| `system_state_changes_total` | Counter | Number of system state changes |
 
-Wybierz nazwy i jednostki konsekwentnie; przed wystawieniem metryk do Prometheusa lub OpenTelemetry ustal też konwencję nazewnictwa dla całego systemu.
+Choose names and units consistently; before exposing metrics to Prometheus or OpenTelemetry, also agree on a naming convention for the whole system.
 
-## Proponowana kolejność wdrażania
+## Proposed implementation order
 
-1. `api/`, `core/`, `logs/` i `metrics/`.
-2. `buffering/` oraz prosty `exporters/console`.
-3. `context/` i `traces/` dla operacji przekraczających granice komponentów.
-4. `health/`, `diagnostics/` i `crash_reports/`.
-5. `sampling/`, `audit/` oraz `profiles/` według rzeczywistych potrzeb.
-6. Integracja backendu z OpenTelemetry Collector i narzędziami do wizualizacji.
+1. `api/`, `core/`, `logs/` and `metrics/`.
+2. `buffering/` and a simple `exporters/console`.
+3. `context/` and `traces/` for operations that cross component boundaries.
+4. `health/`, `diagnostics/` and `crash_reports/`.
+5. `sampling/`, `audit/` and `profiles/` according to actual needs.
+6. Backend integration with the OpenTelemetry Collector and visualization tools.
 
-## Pojęcia powiązane, ale niebędące osobnymi sygnałami
+## Related concepts that are not separate signals
 
-- **Context propagation:** przenoszenie kontekstu między komponentami.
-- **Correlation IDs:** wiązanie danych z tą samą operacją.
-- **Sampling:** wybór danych do zachowania.
-- **Exemplars:** powiązanie próbki metryki ze śladem.
-- **Telemetry pipeline:** zbieranie, przetwarzanie i eksport danych.
-- **Semantic conventions:** ujednolicone nazwy atrybutów.
-- **SLO / error budget:** cele niezawodności i budżet błędów; korzystają z telemetrii, ale nie są sygnałami.
-- **Fault injection:** celowe wywoływanie awarii w celu sprawdzenia odporności; to technika testowa, a nie rodzaj danych.
+- **Context propagation:** carrying context between components.
+- **Correlation IDs:** linking data to the same operation.
+- **Sampling:** selecting which data to keep.
+- **Exemplars:** linking a metric sample to a trace.
+- **Telemetry pipeline:** collecting, processing and exporting data.
+- **Semantic conventions:** standardized attribute names.
+- **SLO / error budget:** reliability targets and the error budget; they use telemetry but are not signals.
+- **Fault injection:** deliberately causing failures to verify resilience; this is a testing technique, not a type of data.
 
-## Źródła i standardy
+## Sources and standards
 
 - [OpenTelemetry — Signals](https://opentelemetry.io/docs/concepts/signals/)
 - [OpenTelemetry — Context propagation](https://opentelemetry.io/docs/concepts/context-propagation/)

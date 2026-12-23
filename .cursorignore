@@ -1,0 +1,19 @@
+# Third-party ESP-IDF components (~200 u8g2 driver files)
+managed_components/
+
+# Build & binary outputs
+build/
+*.bin
+*.elf
+*.map
+*.o
+*.a
+dependencies.lock
+
+# Legacy / visual-only docs superseded by docs/README.md
+docs/cesspool_folder_structure.html
+docs/view
+docs/QPCPP_QUICK_REFERENCE.md
+docs/QPCPP_REFACTORING.md
+docs/QPCPP_REFACTORING_CHANGES.md
+docs/modern_software_engineering_field_guide.md

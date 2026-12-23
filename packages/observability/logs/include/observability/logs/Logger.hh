@@ -3,72 +3,116 @@
 #include <cstddef>
 #include <cstdint>
 #include <type_traits>
+#include <utility>
 
 #include "observability/logs/Emitter.hh"
 
-// Poziom wycinany z binarki w czasie kompilacji (np. release: -DOBS_MIN_SEVERITY=9).
+// Compile-time severity floor (e.g., Release build: -DOBS_MIN_SEVERITY=9 for Info+).
 #ifndef OBS_MIN_SEVERITY
 #define OBS_MIN_SEVERITY 1
 #endif
 
 namespace observability::logs
 {
-    // Odpowiednik OTel InstrumentationScope: kto emituje (np. "radio").
+    // OpenTelemetry InstrumentationScope equivalent (e.g., {"SystemAO", 1}).
     struct ModuleScope
     {
-        const char *name; // literał, czas życia statyczny
+        const char *name; // static literal lifetime
         std::uint8_t id;
     };
 
-    // Lekki obiekt wartościowy, tworzony w composition root i wstrzykiwany
-    // konstruktorem. Brak singletona, brak globali.
-    class Logger
+    // Lightweight value-type logger injected via constructor (no globals, no singletons).
+    class Logger final
     {
     public:
-        constexpr Logger(ModuleScope scope, LogEmitter emitter,
-                         Severity runtimeMin = Severity::Info) noexcept
-            : scope_{scope}, emitter_{emitter}, min_{runtimeMin} {}
+        constexpr Logger(
+            ModuleScope scope,
+            LogEmitter emitter = {},
+            Severity runtimeMin = Severity::Info) noexcept
+            : scope_{scope},
+              emitter_{emitter},
+              min_{runtimeMin}
+        {
+        }
 
-        [[nodiscard]] constexpr bool enabled(Severity s) const noexcept { return s >= min_; }
-        void setMinSeverity(Severity s) noexcept { min_ = s; }
+        [[nodiscard]] constexpr bool enabled(Severity severity) const noexcept
+        {
+            return std::to_underlying(severity) >= std::to_underlying(min_);
+        }
 
-        // Kopia z kontekstem trace'a: korelacja logów ze spanem (OTel trace_id/span_id).
-        [[nodiscard]] constexpr Logger withTrace(const TraceContext &ctx) const noexcept
+        void setMinSeverity(Severity severity) noexcept
+        {
+            min_ = severity;
+        }
+
+        // Returns a copy correlated with an OpenTelemetry trace_id / span_id.
+        [[nodiscard]] constexpr Logger withTrace(TraceContext const &ctx) const noexcept
         {
             Logger copy{*this};
             copy.trace_ = ctx;
             return copy;
         }
 
-        template <Severity S, typename... A>
-            requires(LogArgType<A> && ...)
-        void log(std::type_identity_t<Fmt<A...>> fmt, A... args) const noexcept
+        template <Severity S, typename... Args>
+            requires(LogArgType<Args> && ...)
+        void log(std::type_identity_t<Fmt<Args...>> fmt, Args... args) const noexcept
         {
-            static_assert(sizeof...(A) <= kMaxArgs, "za dużo argumentów logu");
-            if constexpr (static_cast<unsigned>(S) >= OBS_MIN_SEVERITY)
+            static_assert(sizeof...(Args) <= MAX_LOG_ARGS, "Too many log arguments");
+            if constexpr (std::to_underlying(S) >= OBS_MIN_SEVERITY)
             {
                 if (!enabled(S))
                 {
                     return;
                 }
-                LogRecord r{};
-                r.token = fmt.token;
-                r.severity = S;
-                r.moduleId = scope_.id;
-                r.argCount = static_cast<std::uint8_t>(sizeof...(A));
-                r.trace = trace_;
-                [[maybe_unused]] std::size_t i = 0;
-                ((r.args[i++] = makeArg(args)), ...);
-                emitter_(r);
+                LogRecord record{};
+                record.format = fmt.cstr;
+                record.scopeName = scope_.name;
+                record.token = fmt.token;
+                record.severity = S;
+                record.moduleId = scope_.id;
+                record.argCount = static_cast<std::uint8_t>(sizeof...(Args));
+                record.trace = trace_;
+                [[maybe_unused]] std::size_t idx = 0U;
+                ((record.args[idx++] = makeArg(args)), ...);
+                emitter_(record);
             }
         }
 
-        template <typename... A> void trace(std::type_identity_t<Fmt<A...>> f, A... a) const noexcept { log<Severity::Trace, A...>(f, a...); }
-        template <typename... A> void debug(std::type_identity_t<Fmt<A...>> f, A... a) const noexcept { log<Severity::Debug, A...>(f, a...); }
-        template <typename... A> void info(std::type_identity_t<Fmt<A...>> f, A... a) const noexcept { log<Severity::Info, A...>(f, a...); }
-        template <typename... A> void warn(std::type_identity_t<Fmt<A...>> f, A... a) const noexcept { log<Severity::Warn, A...>(f, a...); }
-        template <typename... A> void error(std::type_identity_t<Fmt<A...>> f, A... a) const noexcept { log<Severity::Error, A...>(f, a...); }
-        template <typename... A> void fatal(std::type_identity_t<Fmt<A...>> f, A... a) const noexcept { log<Severity::Fatal, A...>(f, a...); }
+        template <typename... Args>
+        void trace(std::type_identity_t<Fmt<Args...>> fmt, Args... args) const noexcept
+        {
+            log<Severity::Trace, Args...>(fmt, args...);
+        }
+
+        template <typename... Args>
+        void debug(std::type_identity_t<Fmt<Args...>> fmt, Args... args) const noexcept
+        {
+            log<Severity::Debug, Args...>(fmt, args...);
+        }
+
+        template <typename... Args>
+        void info(std::type_identity_t<Fmt<Args...>> fmt, Args... args) const noexcept
+        {
+            log<Severity::Info, Args...>(fmt, args...);
+        }
+
+        template <typename... Args>
+        void warn(std::type_identity_t<Fmt<Args...>> fmt, Args... args) const noexcept
+        {
+            log<Severity::Warn, Args...>(fmt, args...);
+        }
+
+        template <typename... Args>
+        void error(std::type_identity_t<Fmt<Args...>> fmt, Args... args) const noexcept
+        {
+            log<Severity::Error, Args...>(fmt, args...);
+        }
+
+        template <typename... Args>
+        void fatal(std::type_identity_t<Fmt<Args...>> fmt, Args... args) const noexcept
+        {
+            log<Severity::Fatal, Args...>(fmt, args...);
+        }
 
     private:
         ModuleScope scope_;

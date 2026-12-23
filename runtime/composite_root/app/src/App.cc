@@ -1,33 +1,46 @@
 #include <runtime/composite_root/app/App.hh>
-#include <cstdio>
+
 #include <cstdint>
 #include <qpcpp.hpp>
-
+#include <utility>
 
 namespace runtime::composite_root
 {
-    App::App(SystemOrchestrator &orchestrator)
+    App::App(
+        SystemOrchestrator &orchestrator,
+        observability::logs::LogEmitter logEmitter) noexcept
         : orchestrator_(orchestrator),
+          logger_(observability::logs::scopes::APP, logEmitter),
           subscrSto_{},
-          poolSto_{}
+          smallPoolSto_{},
+          mediumPoolSto_{}
     {
     }
+
     void App::run()
     {
         QP::QF::init();
         QP::QF::psInit(subscrSto_.data(), static_cast<::enum_t>(subscrSto_.size()));
+
+        // QP/C++ requires event pools to be initialized in ascending order of block size.
+        static_assert(sizeof(QP::QEvt) <= sizeof(runtime::actors::LargestEvt));
         QP::QF::poolInit(
-            poolSto_.data(),
-            poolSto_.size() * sizeof(runtime::actors::LargestEvt),
+            smallPoolSto_.data(),
+            smallPoolSto_.size() * sizeof(QP::QEvt),
+            sizeof(QP::QEvt));
+        QP::QF::poolInit(
+            mediumPoolSto_.data(),
+            mediumPoolSto_.size() * sizeof(runtime::actors::LargestEvt),
             sizeof(runtime::actors::LargestEvt));
-        auto result = orchestrator_.orchestrate();
+
+        const auto result = orchestrator_.orchestrate();
         if (!result)
         {
-            std::printf(
-                "[App] System orchestration failed with error %u\n",
-                static_cast<unsigned>(result.error()));
+            logger_.error(
+                "System orchestration failed (error={})",
+                static_cast<std::uint32_t>(std::to_underlying(result.error())));
         }
-        // QP::QF::onStartup();
+
         QP::QF::run();
     }
-}
+} // namespace runtime::composite_root

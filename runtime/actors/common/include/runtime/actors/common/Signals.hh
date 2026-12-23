@@ -21,6 +21,7 @@ namespace runtime::actors
         FAULT_RAISED_SIG,
         CONFIG_LOADED_SIG,
         SYSTEM_RESET_REQ_SIG,
+        FACTORY_RESET_REQ_SIG,
         RETRY_TIMEOUT_SIG,
         OPERATIONAL_STABLE_SIG,
         TRANSITION_TIMEOUT_SIG,

@@ -1,98 +1,63 @@
 #include "runtime/actors/provisioning_ao/ProvisioningAO.hh"
-#include <cstdio>
+
 #include <runtime/actors/common/Signals.hh>
 
 namespace runtime::actors
 {
-    ProvisioningAO::ProvisioningAO() noexcept
-        : QP::QActive(Q_STATE_CAST(&ProvisioningAO::initial))
+    ProvisioningAO::ProvisioningAO(observability::logs::LogEmitter logEmitter) noexcept
+        : QP::QActive(Q_STATE_CAST(&ProvisioningAO::initial)),
+          logger_(observability::logs::scopes::PROVISIONING_AO, logEmitter)
     {
     }
 
     Q_STATE_DEF(ProvisioningAO, initial)
     {
         (void)e;
-        std::printf("[ProvisioningAO] Initializing ProvisioningAO\n");
+        logger_.info("Initializing ProvisioningAO");
         return tran(&ProvisioningAO::idle);
     }
 
     Q_STATE_DEF(ProvisioningAO, idle)
     {
-        QP::QState status;
         switch (e->sig)
         {
         case Q_ENTRY_SIG:
         {
-            std::printf("[ProvisioningAO] State: IDLE\n");
-            status = Q_HANDLED();
-            break;
+            logger_.info("State: IDLE");
+            return Q_HANDLED();
         }
         case Signals::CONFIGURATION_MISSING_SIG:
         case Signals::PROVISIONING_RECONFIGURE_SIG:
         {
-            std::printf("[ProvisioningAO] Received provisioning request\n");
-            status = tran(&ProvisioningAO::provisioning);
-            break;
+            logger_.info("Received provisioning request");
+            return tran(&ProvisioningAO::provisioning);
         }
         default:
         {
-            status = super(&QP::QHsm::top);
-            break;
+            return super(&QP::QHsm::top);
         }
         }
-        return status;
     }
 
     Q_STATE_DEF(ProvisioningAO, provisioning)
     {
-        QP::QState status;
         switch (e->sig)
         {
         case Q_ENTRY_SIG:
         {
-            std::printf("[ProvisioningAO] State: PROVISIONING\n");
-            status = Q_HANDLED();
-            break;
+            logger_.info("State: PROVISIONING");
+            return Q_HANDLED();
         }
         case Q_EXIT_SIG:
         {
-            std::printf("[ProvisioningAO] Exiting PROVISIONING state\n");
-            status = Q_HANDLED();
-            break;
+            logger_.debug("Exiting PROVISIONING state");
+            return Q_HANDLED();
         }
         default:
         {
-            status = super(&QP::QHsm::top);
-            break;
+            return super(&QP::QHsm::top);
         }
         }
-        return status;
-    }
-
-    Q_STATE_DEF(ProvisioningAO, testProvisioning)
-    {
-        QP::QState status;
-        switch (e->sig)
-        {
-        case Q_ENTRY_SIG:
-        {
-            std::printf("[ProvisioningAO] State: TEST_PROVISIONING\n");
-            status = Q_HANDLED();
-            break;
-        }
-        case Q_EXIT_SIG:
-        {
-            std::printf("[ProvisioningAO] Exiting TEST_PROVISIONING state\n");
-            status = Q_HANDLED();
-            break;
-        }
-        default:
-        {
-            status = super(&QP::QHsm::top);
-            break;
-        }
-        }
-        return status;
     }
 
 } // namespace runtime::actors

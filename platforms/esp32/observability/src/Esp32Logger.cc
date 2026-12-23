@@ -1,76 +1,60 @@
 #include "observability/Esp32Logger.hh"
 
-Esp32Logger::Esp32Logger(const std::string &name) : loggerName_(name) {}
-Esp32Logger::~Esp32Logger() = default;
+#include <array>
+#include <cstdint>
+#include <esp_log.h>
+#include <esp_timer.h>
 
-observability::Logger &Esp32Logger::getLogger(const std::string &name)
+namespace esp32::observability
 {
-    static std::unordered_map<std::string, std::unique_ptr<NamedLogger>> instances;
-    static std::mutex mutex;
-
-    std::lock_guard<std::mutex> lock(mutex);
-    auto &instance = instances[name];
-    if (!instance)
+    std::uint64_t Esp32MonotonicClock::nowUs() const noexcept
     {
-        instance = std::unique_ptr<NamedLogger>(new NamedLogger(name));
+        const auto now = esp_timer_get_time();
+        return now > 0 ? static_cast<std::uint64_t>(now) : 0U;
     }
-    return *instance;
-}
 
-void Esp32Logger::log(const std::string &message, const observability::Severity severity)
-{
-    switch (severity)
+    Esp32ConsoleSink::Esp32ConsoleSink(Esp32MonotonicClock const &clock) noexcept
+        : clock_{clock}
     {
-    case observability::Severity::INFO:
-        ESP_LOGI(loggerName_.c_str(), "%s", message.c_str());
-        break;
-    case observability::Severity::TRACE:
-        ESP_LOGV(loggerName_.c_str(), "%s", message.c_str());
-        break;
-    case observability::Severity::DEBUG:
-        ESP_LOGD(loggerName_.c_str(), "%s", message.c_str());
-        break;
-    case observability::Severity::WARNING:
-        ESP_LOGW(loggerName_.c_str(), "%s", message.c_str());
-        break;
-    case observability::Severity::ERROR:
-        ESP_LOGE(loggerName_.c_str(), "%s", message.c_str());
-        break;
-    case observability::Severity::CRITICAL:
-        ESP_LOGE(loggerName_.c_str(), "CRITICAL: %s", message.c_str());
-        break;
-    default:
-        ESP_LOGI(loggerName_.c_str(), "%s", message.c_str());
-        break;
     }
-}
 
-void Esp32Logger::trace(const std::string &message)
-{
-    log(message, observability::Severity::TRACE);
-}
+    void Esp32ConsoleSink::write(::observability::logs::LogRecord const &record) noexcept
+    {
+        using ::observability::logs::Severity;
 
-void Esp32Logger::debug(const std::string &message)
-{
-    log(message, observability::Severity::DEBUG);
-}
+        auto stamped = record;
+        if (stamped.timestampUs == 0U)
+        {
+            stamped.timestampUs = clock_.nowUs();
+        }
 
-void Esp32Logger::info(const std::string &message)
-{
-    log(message, observability::Severity::INFO);
-}
+        const char *const tag = stamped.scopeName != nullptr ? stamped.scopeName : "cesspool";
+        std::array<char, 160U> message{};
+        (void)::observability::logs::renderMessage(stamped, message);
 
-void Esp32Logger::warning(const std::string &message)
-{
-    log(message, observability::Severity::WARNING);
-}
-
-void Esp32Logger::error(const std::string &message)
-{
-    log(message, observability::Severity::ERROR);
-}
-
-void Esp32Logger::critical(const std::string &message)
-{
-    log(message, observability::Severity::CRITICAL);
-}
+        switch (stamped.severity)
+        {
+        case Severity::Trace:
+            ESP_LOGV(tag, "%s", message.data());
+            break;
+        case Severity::Debug:
+            ESP_LOGD(tag, "%s", message.data());
+            break;
+        case Severity::Info:
+            ESP_LOGI(tag, "%s", message.data());
+            break;
+        case Severity::Warn:
+            ESP_LOGW(tag, "%s", message.data());
+            break;
+        case Severity::Error:
+            ESP_LOGE(tag, "%s", message.data());
+            break;
+        case Severity::Fatal:
+            ESP_LOGE(tag, "[FATAL] %s", message.data());
+            break;
+        default:
+            ESP_LOGI(tag, "%s", message.data());
+            break;
+        }
+    }
+} // namespace esp32::observability

@@ -7,60 +7,63 @@
 
 namespace observability::logs
 {
-    inline constexpr std::size_t kMaxArgs = 4;
+    inline constexpr std::size_t MAX_LOG_ARGS = 4U;
 
-    [[nodiscard]] constexpr std::uint32_t fnv1a(std::string_view s) noexcept
+    [[nodiscard]] constexpr std::uint32_t fnv1a(std::string_view text) noexcept
     {
-        std::uint32_t h = 2166136261u;
-        for (const char c : s)
+        std::uint32_t hash = 2166136261U;
+        for (const char ch : text)
         {
-            h = (h ^ static_cast<std::uint8_t>(c)) * 16777619u;
+            hash = (hash ^ static_cast<std::uint8_t>(ch)) * 16777619U;
         }
-        return h;
+        return hash;
     }
 
-    // Styl std::format: "{}" = argument, "{{" = literalny '{'.
-    [[nodiscard]] constexpr std::size_t countPlaceholders(std::string_view s) noexcept
+    // std::format-style placeholders: "{}" = argument, "{{" = literal '{'.
+    [[nodiscard]] constexpr std::size_t countPlaceholders(std::string_view text) noexcept
     {
-        std::size_t n = 0;
-        for (std::size_t i = 0; i < s.size(); ++i)
+        std::size_t count = 0U;
+        for (std::size_t i = 0U; i < text.size(); ++i)
         {
-            if (s[i] != '{' || i + 1 >= s.size())
+            if (text[i] != '{' || i + 1U >= text.size())
             {
                 continue;
             }
-            if (s[i + 1] == '{')
+            if (text[i + 1U] == '{')
             {
-                ++i; // escaped
+                ++i; // escaped literal
             }
-            else if (s[i + 1] == '}')
+            else if (text[i + 1U] == '}')
             {
-                ++n;
+                ++count;
                 ++i;
             }
         }
-        return n;
+        return count;
     }
 
-    // Typy argumentów, które mieszczą się w 32 bitach (RISC-V C3 / Cortex-M).
+    // Argument types that fit in 32 bits (ESP32 / Cortex-M friendly, zero heap).
     template <typename T>
     concept LogArgType =
-        (std::is_integral_v<T> || std::is_floating_point_v<T>) && sizeof(T) <= 4;
+        (std::is_integral_v<T> || std::is_floating_point_v<T>) && sizeof(T) <= 4U;
 
-    // Celowo niezdefiniowana: wywołanie w consteval = błąd kompilacji.
+    // Intentionally undefined: invoking in a consteval context causes a compile-time error.
     void formatPlaceholderCountMismatch();
 
-    // Format sprawdzany w czasie kompilacji (jak std::format_string):
-    // liczba "{}" musi się zgadzać z liczbą argumentów.
+    // Compile-time verified format string (similar to std::format_string):
+    // placeholder count "{}" must match sizeof...(Args).
     template <typename... Args>
     struct Fmt
     {
+        const char *cstr;
         std::string_view text;
-        std::uint32_t token; // hash formatu; tekst odtwarza host (gateway) z bazy tokenów
+        std::uint32_t token; // FNV-1a hash for compact OTLP/radio wire encoding
 
         template <std::size_t N>
-        consteval Fmt(const char (&s)[N]) // NOLINT: niejawna konwersja z literału jest zamierzona
-            : text{s, N - 1}, token{fnv1a(text)}
+        consteval Fmt(const char (&literal)[N]) // NOLINT(google-explicit-constructor)
+            : cstr{literal},
+              text{literal, N - 1U},
+              token{fnv1a(text)}
         {
             if (countPlaceholders(text) != sizeof...(Args))
             {

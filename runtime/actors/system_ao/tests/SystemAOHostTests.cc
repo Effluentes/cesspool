@@ -1,44 +1,68 @@
-#include <runtime/actors/system_ao/SystemAO.hh>
+#include <catch2/catch_test_macros.hpp>
+
+#include <configuration/configuration/ConfigurationCodec.hh>
+#include <observability/logs/Logger.hh>
+#include <observability/logs/RingSink.hh>
+#include <observability/logs/Scopes.hh>
 #include <runtime/actors/display_ao/DisplayAO.hh>
+#include <runtime/actors/system_ao/SystemAO.hh>
 
 #include <array>
 #include <cstdlib>
 #include <deque>
-#include <exception>
 #include <iostream>
 #include <optional>
-#include <stdexcept>
-#include <string>
 #include <string_view>
 
 namespace
 {
     using configuration::Configuration;
+    using configuration::HomeScreen;
+    using configuration::Language;
+    using configuration::ScreensaverScreen;
     using configuration::interface::ConfigReaderError;
     using configuration::interface::ConfigWriterError;
+    using human_machine_interface::interface::DisplayContent;
+    using human_machine_interface::interface::DisplayInput;
+    using human_machine_interface::interface::DisplayScreen;
     using runtime::actors::ConfigurationSettingsEvt;
+    using runtime::actors::FaultRaisedEvt;
+    using runtime::actors::FaultSeverity;
     using runtime::actors::Signals;
 
     class DisplayMock final : public human_machine_interface::interface::Display
     {
     public:
         void showScreen(
-            human_machine_interface::interface::DisplayScreen value,
-            human_machine_interface::interface::DisplayContent const &content,
+            DisplayScreen value,
+            DisplayContent const &content,
             std::uint8_t) override
         {
             screen = value;
             title = content.title != nullptr ? content.title : "";
+            ++renderCount;
         }
 
-        human_machine_interface::interface::DisplayInput readInput() override
+        DisplayInput readInput() override
         {
-            return human_machine_interface::interface::DisplayInput::NONE;
+            if (queuedInputs.empty())
+            {
+                return DisplayInput::NONE;
+            }
+            const auto input = queuedInputs.front();
+            queuedInputs.pop_front();
+            return input;
         }
 
-        human_machine_interface::interface::DisplayScreen screen{
-            human_machine_interface::interface::DisplayScreen::SPLASH};
-        std::string_view title;
+        void pushInput(DisplayInput input)
+        {
+            queuedInputs.push_back(input);
+        }
+
+        DisplayScreen screen{DisplayScreen::SPLASH};
+        std::string_view title{};
+        std::size_t renderCount{0U};
+        std::deque<DisplayInput> queuedInputs{};
     };
 
     class ConfigurationStoreMock final : public configuration::interface::ConfigurationStore
@@ -69,6 +93,10 @@ namespace
             Configuration const &configuration) override
         {
             ++writeCount;
+            if (!configuration::isValid(configuration))
+            {
+                return std::unexpected(ConfigWriterError::INVALID_ARGUMENT);
+            }
             if (!writeSucceeds)
             {
                 return std::unexpected(ConfigWriterError::STORAGE_ERROR);
@@ -77,7 +105,18 @@ namespace
             return {};
         }
 
-        std::optional<Configuration> storedConfiguration() const
+        std::expected<void, ConfigWriterError> eraseConfiguration() override
+        {
+            ++eraseCount;
+            if (!writeSucceeds)
+            {
+                return std::unexpected(ConfigWriterError::STORAGE_ERROR);
+            }
+            storedConfiguration_.reset();
+            return {};
+        }
+
+        [[nodiscard]] std::optional<Configuration> storedConfiguration() const
         {
             return storedConfiguration_;
         }
@@ -89,11 +128,12 @@ namespace
 
         std::size_t readCount{0U};
         std::size_t writeCount{0U};
+        std::size_t eraseCount{0U};
         bool writeSucceeds{true};
 
     private:
-        std::deque<std::expected<Configuration, ConfigReaderError>> readResults;
-        std::optional<Configuration> storedConfiguration_;
+        std::deque<std::expected<Configuration, ConfigReaderError>> readResults{};
+        std::optional<Configuration> storedConfiguration_{};
     };
 
     class ObserverAO final : public QP::QActive
@@ -124,22 +164,24 @@ namespace
             QP::QF::psInit(
                 subscriptions.data(),
                 static_cast<::enum_t>(subscriptions.size()));
-            QP::QF::poolInit(eventPool.data(), sizeof(eventPool), sizeof(eventPool.front()));
+            QP::QF::poolInit(smallPool.data(), sizeof(smallPool), sizeof(smallPool.front()));
+            QP::QF::poolInit(mediumPool.data(), sizeof(mediumPool), sizeof(mediumPool.front()));
 
             displayAO.m_eQueue.init(displayQueue.data(), displayQueue.size());
             displayAO.setPrio(1U);
             QP::QF::add_(&displayAO);
             pthread_cond_init(&displayAO.m_osObject, nullptr);
 
-            systemAO.m_eQueue.init(systemQueue.data(), systemQueue.size());
-            systemAO.setPrio(3U);
-            QP::QF::add_(&systemAO);
-            pthread_cond_init(&systemAO.m_osObject, nullptr);
-
             observerAO.m_eQueue.init(observerQueue.data(), observerQueue.size());
             observerAO.setPrio(2U);
             QP::QF::add_(&observerAO);
             pthread_cond_init(&observerAO.m_osObject, nullptr);
+
+            systemAO.m_eQueue.init(systemQueue.data(), systemQueue.size());
+            systemAO.setPrio(4U);
+            QP::QF::add_(&systemAO);
+            pthread_cond_init(&systemAO.m_osObject, nullptr);
+
             observerAO.subscribe(static_cast<::enum_t>(Signals::CONFIG_LOADED_SIG));
             observerAO.subscribe(static_cast<::enum_t>(Signals::DISPLAY_SHOW_FIRST_CONFIGURATION_SIG));
             observerAO.subscribe(static_cast<::enum_t>(Signals::DISPLAY_SHOW_ERROR_SIG));
@@ -150,12 +192,17 @@ namespace
 
         ~Fixture()
         {
+            // Reset QF registries/timers before destroying AOs so Catch2 tests stay isolated.
+            QP::QF::init();
             pthread_cond_destroy(&displayAO.m_osObject);
             pthread_cond_destroy(&systemAO.m_osObject);
             pthread_cond_destroy(&observerAO.m_osObject);
         }
 
-        void dispatch(runtime::actors::Signals signal)
+        Fixture(Fixture const &) = delete;
+        Fixture &operator=(Fixture const &) = delete;
+
+        void dispatchToSystem(Signals signal)
         {
             QP::QEvt event{};
             event.sig = static_cast<QP::QSignal>(signal);
@@ -171,6 +218,21 @@ namespace
             }
         }
 
+        void drainDisplayQueue()
+        {
+            while (auto const *event = displayAO.m_eQueue.get(0U))
+            {
+                displayAO.dispatch(event, 0U);
+                QP::QF::gc(event);
+            }
+        }
+
+        void drainAll()
+        {
+            drainSystemQueue();
+            drainDisplayQueue();
+        }
+
         void tick(std::size_t count)
         {
             for (std::size_t tickCount{0U}; tickCount < count; ++tickCount)
@@ -179,13 +241,10 @@ namespace
             }
         }
 
-        void drainDisplayQueue()
+        void advanceStartupLoad()
         {
-            while (auto const *event = displayAO.m_eQueue.get(0U))
-            {
-                displayAO.dispatch(event, 0U);
-                QP::QF::gc(event);
-            }
+            tick(1U);
+            drainAll();
         }
 
         std::size_t publishedSignalCount(Signals signal)
@@ -202,394 +261,450 @@ namespace
             return observedSignalCounts[static_cast<std::size_t>(signal)];
         }
 
-        bool hasArmedTimer() const
+        [[nodiscard]] bool hasArmedTimer() const
         {
             return !QP::QF::noTimeEvtsActiveX(0U);
         }
 
         std::array<QP::QSubscrList, Signals::MAX_SIG> subscriptions{};
-        std::array<runtime::actors::LargestEvt, 16U> eventPool{};
-        std::array<QP::QEvt const *, 8U> displayQueue{};
-        std::array<QP::QEvt const *, 8U> systemQueue{};
-        std::array<QP::QEvt const *, 8U> observerQueue{};
+        alignas(void *) std::array<QP::QEvt, 32U> smallPool{};
+        alignas(void *) std::array<runtime::actors::LargestEvt, 16U> mediumPool{};
+        std::array<QP::QEvt const *, 10U> displayQueue{};
+        std::array<QP::QEvt const *, 10U> systemQueue{};
+        std::array<QP::QEvt const *, 10U> observerQueue{};
         std::array<std::size_t, Signals::MAX_SIG> observedSignalCounts{};
-        DisplayMock display;
+        DisplayMock display{};
         runtime::actors::DisplayAO displayAO;
-        ObserverAO observerAO;
-        SystemRestartMock restartMock;
+        ObserverAO observerAO{};
+        SystemRestartMock restartMock{};
         runtime::actors::SystemAO systemAO;
     };
 
-    void check(bool condition, std::string_view message)
-    {
-        if (!condition)
-        {
-            throw std::runtime_error(std::string{message});
-        }
-    }
-
-    Configuration validConfiguration()
+    Configuration validConfiguration(
+        HomeScreen homeScreen = HomeScreen::tank_level,
+        ScreensaverScreen screensaver = ScreensaverScreen::disabled,
+        Language language = Language::english)
     {
         Configuration configuration{};
-        configuration.wifi.ssid = "house-wifi";
-        configuration.wifi.password = "correct-horse";
+        configuration.language = language;
+        configuration.screensaverScreen = screensaver;
+        configuration.homeScreen = homeScreen;
+        REQUIRE(configuration.wifi.ssid.assign("house-wifi"));
+        REQUIRE(configuration.wifi.password.assign("correct-horse"));
         return configuration;
     }
+} // namespace
 
-    void validConfigurationIsActivated()
-    {
-        ConfigurationStoreMock store;
-        store.enqueueRead(validConfiguration());
-        Fixture fixture{store};
+void QP::QF_onClockTick(void) {}
+void QP::QF::onStartup(void) {}
+void QP::QF::onCleanup(void) {}
 
-        fixture.drainSystemQueue();
-        fixture.drainDisplayQueue();
-
-        check(store.readCount == 1U, "expected one configuration read");
-        check(store.writeCount == 0U, "loading a configuration must not write it");
-        check(
-            fixture.publishedSignalCount(Signals::CONFIG_LOADED_SIG) == 1U,
-            "expected CONFIG_LOADED_SIG");
-        check(
-            fixture.display.screen == human_machine_interface::interface::DisplayScreen::POST_SPLASH,
-            "loaded configuration must move the display past the splash screen");
-    }
-
-    void startupLoadsConfigurationOnEntry()
-    {
-        ConfigurationStoreMock store;
-        store.enqueueRead(validConfiguration());
-        Fixture fixture{store};
-
-        fixture.drainSystemQueue();
-        fixture.drainDisplayQueue();
-
-        check(store.readCount == 1U, "readingConfig entry must request configuration");
-        check(
-            fixture.publishedSignalCount(Signals::CONFIG_LOADED_SIG) == 1U,
-            "startup load must publish CONFIG_LOADED_SIG");
-    }
-
-    void missingConfigurationWaitsForProvisioning()
-    {
-        ConfigurationStoreMock store;
-        store.enqueueRead(std::unexpected(ConfigReaderError::CONFIGURATION_NOT_FOUND));
-        Fixture fixture{store};
-
-        fixture.drainSystemQueue();
-        fixture.drainDisplayQueue();
-
-        check(store.readCount == 1U, "startup must load configuration");
-        check(store.writeCount == 0U, "missing configuration must not be overwritten");
-        check(fixture.publishedSignalCount(Signals::CONFIG_LOADED_SIG) == 0U, "missing configuration is not ready");
-        check(
-            fixture.publishedSignalCount(Signals::DISPLAY_SHOW_FIRST_CONFIGURATION_SIG) == 1U,
-            "missing configuration must announce the first-configuration screen");
-        check(
-            fixture.display.screen == human_machine_interface::interface::DisplayScreen::FIRST_CONFIGURATION,
-            "DisplayAO must show first configuration when credentials are missing");
-
-        store.enqueueRead(validConfiguration());
-        fixture.dispatch(Signals::PROVISIONING_DONE_SIG);
-        fixture.drainDisplayQueue();
-
-        check(
-            fixture.publishedSignalCount(Signals::CONFIG_LOADED_SIG) == 1U,
-            "provisioned configuration must be activated");
-        check(
-            fixture.display.screen == human_machine_interface::interface::DisplayScreen::POST_SPLASH,
-            "first-configuration screen must react to CONFIG_LOADED_SIG");
-    }
-
-    void readFailureDoesNotBecomeMissingConfiguration()
-    {
-        ConfigurationStoreMock store;
-        store.enqueueRead(std::unexpected(ConfigReaderError::STORAGE_ERROR));
-        Fixture fixture{store};
-
-        fixture.drainSystemQueue();
-        fixture.drainDisplayQueue();
-
-        check(store.readCount == 1U, "storage errors must not be reinterpreted as missing");
-        check(store.writeCount == 0U, "storage read errors must not overwrite configuration");
-        check(
-            fixture.publishedSignalCount(Signals::CONFIG_LOADED_SIG) == 0U,
-            "storage error must not activate configuration");
-        check(
-            fixture.publishedSignalCount(Signals::DISPLAY_SHOW_ERROR_SIG) == 1U,
-            "storage error must request the error screen");
-        check(
-            fixture.display.screen == human_machine_interface::interface::DisplayScreen::ERROR,
-            "DisplayAO must show ERROR after a critical fault");
-        check(fixture.hasArmedTimer(), "recoverable storage errors must schedule a retry");
-    }
-
-    void faultedResetIsDeferred()
-    {
-        ConfigurationStoreMock store;
-        Fixture fixture{store};
-        runtime::actors::FaultRaisedEvt fault{};
-        fault.sig = static_cast<QP::QSignal>(Signals::FAULT_RAISED_SIG);
-        fault.severity = runtime::actors::FaultSeverity::Critical;
-        fault.recoverable = false;
-
-        fixture.systemAO.dispatch(&fault, 0U);
-        fixture.drainSystemQueue();
-
-        check(fixture.hasArmedTimer(), "faulted must queue a reset request before rebooting");
-        check(fixture.restartMock.callCount == 0U, "reset must wait for rebooting timeout");
-        fixture.dispatch(Signals::RETRY_TIMEOUT_SIG);
-        check(fixture.restartMock.callCount == 1U, "rebooting timeout must invoke the restart port");
-    }
-
-    void retryLoadsConfigurationAgain()
-    {
-        ConfigurationStoreMock store;
-        store.enqueueRead(std::unexpected(ConfigReaderError::STORAGE_ERROR));
-        store.enqueueRead(validConfiguration());
-        Fixture fixture{store};
-
-        fixture.drainSystemQueue();
-        fixture.drainDisplayQueue();
-        fixture.dispatch(Signals::RETRY_TIMEOUT_SIG);
-        fixture.drainSystemQueue();
-        fixture.drainDisplayQueue();
-
-        check(store.readCount == 2U, "retry must read configuration again");
-        check(
-            fixture.publishedSignalCount(Signals::CONFIG_LOADED_SIG) == 1U,
-            "successful retry must activate configuration");
-        check(
-            fixture.display.screen == human_machine_interface::interface::DisplayScreen::POST_SPLASH,
-            "successful retry must leave the display error screen");
-    }
-
-    void configurationChangesAreWrittenBySystemAO()
-    {
-        ConfigurationStoreMock store;
-        store.enqueueRead(validConfiguration());
-        Fixture fixture{store};
-
-        fixture.drainSystemQueue();
-        fixture.drainDisplayQueue();
-        fixture.tick(3000U);
-        fixture.drainDisplayQueue();
-
-        auto *const settings =
-            Q_NEW(ConfigurationSettingsEvt, static_cast<QP::QSignal>(Signals::CONFIG_CHANGED_SIG));
-        settings->language = configuration::Language::polish;
-        settings->screensaverScreen = configuration::ScreensaverScreen::sensors;
-        settings->homeScreen = configuration::HomeScreen::sensors;
-        QP::QF::PUBLISH(settings, &fixture.displayAO);
-        fixture.drainSystemQueue();
-        fixture.drainDisplayQueue();
-
-        const auto storedConfiguration = store.storedConfiguration();
-        check(store.readCount == 1U, "only SystemAO should read configuration storage");
-        check(store.writeCount == 1U, "SystemAO must persist settings updates");
-        check(storedConfiguration.has_value(), "updated configuration must be stored");
-        check(
-            storedConfiguration->language == configuration::Language::polish,
-            "language update must be persisted");
-        check(
-            storedConfiguration->screensaverScreen == configuration::ScreensaverScreen::sensors,
-            "screensaver update must be persisted");
-        check(
-            storedConfiguration->homeScreen == configuration::HomeScreen::sensors,
-            "home screen update must be persisted");
-        check(
-            fixture.publishedSignalCount(Signals::CONFIG_LOADED_SIG) == 2U,
-            "SystemAO must publish the persisted settings state");
-        check(
-            fixture.display.title == "MENU GLOWNE",
-            "DisplayAO must apply the persisted settings state");
-    }
-
-    void configurationWriteFailureShowsError()
-    {
-        ConfigurationStoreMock store;
-        store.enqueueRead(validConfiguration());
-        store.writeSucceeds = false;
-        Fixture fixture{store};
-
-        fixture.drainSystemQueue();
-        fixture.drainDisplayQueue();
-        fixture.tick(3000U);
-        fixture.drainDisplayQueue();
-
-        auto *const settings =
-            Q_NEW(ConfigurationSettingsEvt, static_cast<QP::QSignal>(Signals::CONFIG_CHANGED_SIG));
-        settings->language = configuration::Language::polish;
-        settings->screensaverScreen = configuration::ScreensaverScreen::sensors;
-        settings->homeScreen = configuration::HomeScreen::sensors;
-        QP::QF::PUBLISH(settings, &fixture.displayAO);
-        fixture.drainSystemQueue();
-        fixture.drainDisplayQueue();
-
-        check(store.writeCount == 1U, "settings updates must be written by SystemAO");
-        check(
-            fixture.publishedSignalCount(Signals::CONFIG_LOADED_SIG) == 1U,
-            "failed writes must not publish the unpersisted settings state");
-        check(
-            fixture.publishedSignalCount(Signals::DISPLAY_SHOW_ERROR_SIG) == 1U,
-            "failed settings writes must publish the error screen request");
-        check(
-            fixture.display.screen == human_machine_interface::interface::DisplayScreen::ERROR,
-            "failed settings writes must display ERROR");
-        check(fixture.hasArmedTimer(), "failed settings writes must schedule recovery");
-    }
-
-    void recoveryAttemptsAreCapped()
-    {
-        ConfigurationStoreMock store;
-        for (std::size_t attempt{0U}; attempt < 8U; ++attempt)
-        {
-            store.enqueueRead(std::unexpected(ConfigReaderError::STORAGE_ERROR));
-        }
-        Fixture fixture{store};
-
-        fixture.drainSystemQueue();
-        fixture.drainDisplayQueue();
-        for (std::size_t retry{0U}; retry < 3U; ++retry)
-        {
-            fixture.dispatch(Signals::RETRY_TIMEOUT_SIG);
-            fixture.drainSystemQueue();
-            fixture.drainDisplayQueue();
-        }
-        fixture.dispatch(Signals::RETRY_TIMEOUT_SIG);
-        fixture.drainSystemQueue();
-        fixture.drainDisplayQueue();
-
-        check(store.readCount == 4U, "system must stop retrying after three recovery attempts");
-        check(
-            fixture.publishedSignalCount(Signals::CONFIG_LOADED_SIG) == 0U,
-            "failed recovery must not publish loaded state");
-        check(fixture.restartMock.callCount == 1U, "retry limit must invoke the restart port");
-    }
-
-    void operationalStabilityResetsRetryCount()
-    {
-        ConfigurationStoreMock store;
-        for (std::size_t failure{0U}; failure < 3U; ++failure)
-        {
-            store.enqueueRead(std::unexpected(ConfigReaderError::STORAGE_ERROR));
-        }
-        store.enqueueRead(validConfiguration());
-        Fixture fixture{store};
-
-        fixture.drainSystemQueue();
-        fixture.drainDisplayQueue();
-        for (std::size_t retry{0U}; retry < 3U; ++retry)
-        {
-            fixture.dispatch(Signals::RETRY_TIMEOUT_SIG);
-            fixture.drainSystemQueue();
-            fixture.drainDisplayQueue();
-        }
-        check(
-            fixture.publishedSignalCount(Signals::CONFIG_LOADED_SIG) == 1U,
-            "third retry should activate valid configuration");
-
-        fixture.tick(10000U);
-        fixture.drainSystemQueue();
-        fixture.drainDisplayQueue();
-        runtime::actors::FaultRaisedEvt fault{};
-        fault.sig = static_cast<QP::QSignal>(Signals::FAULT_RAISED_SIG);
-        fault.severity = runtime::actors::FaultSeverity::Critical;
-        fault.recoverable = true;
-        fixture.systemAO.dispatch(&fault, 0U);
-        fixture.drainSystemQueue();
-        fixture.tick(200U);
-        fixture.drainSystemQueue();
-
-        check(
-            fixture.restartMock.callCount == 0U,
-            "operational stability must reset retries before a later fault");
-    }
-
-    void run(std::string_view testName)
-    {
-        if (testName == "valid")
-        {
-            validConfigurationIsActivated();
-        }
-        else if (testName == "missing")
-        {
-            missingConfigurationWaitsForProvisioning();
-        }
-        else if (testName == "startup-load")
-        {
-            startupLoadsConfigurationOnEntry();
-        }
-        else if (testName == "read-error")
-        {
-            readFailureDoesNotBecomeMissingConfiguration();
-        }
-        else if (testName == "faulted-reset")
-        {
-            faultedResetIsDeferred();
-        }
-        else if (testName == "retry")
-        {
-            retryLoadsConfigurationAgain();
-        }
-        else if (testName == "configuration-update")
-        {
-            configurationChangesAreWrittenBySystemAO();
-        }
-        else if (testName == "configuration-write-error")
-        {
-            configurationWriteFailureShowsError();
-        }
-        else if (testName == "retry-limit")
-        {
-            recoveryAttemptsAreCapped();
-        }
-        else if (testName == "stable-reset")
-        {
-            operationalStabilityResetsRetryCount();
-        }
-        else
-        {
-            throw std::runtime_error("unknown test name");
-        }
-    }
-}
-
-void QP::QF_onClockTick(void)
-{
-}
-
-void QP::QF::onStartup(void)
-{
-}
-
-void QP::QF::onCleanup(void)
-{
-}
-
-extern "C" void Q_onAssert(char_t const * const module, int_t const location)
+extern "C" void Q_onAssert(char_t const *const module, int_t const location)
 {
     std::cerr << "QP assertion in " << module << ':' << location << '\n';
     std::abort();
 }
 
-int main(int argc, char **argv)
+TEST_CASE("Valid configuration is activated on startup", "[system_ao][startup]")
 {
-    if (argc != 2)
-    {
-        std::cerr << "usage: SystemAOHostTests <valid|startup-load|missing|read-error|faulted-reset|retry|configuration-update|configuration-write-error|retry-limit|stable-reset>\n";
-        return 2;
-    }
+    ConfigurationStoreMock store;
+    store.enqueueRead(validConfiguration());
+    Fixture fixture{store};
 
-    try
+    fixture.advanceStartupLoad();
+
+    REQUIRE(store.readCount == 1U);
+    REQUIRE(store.writeCount == 0U);
+    REQUIRE(fixture.publishedSignalCount(Signals::CONFIG_LOADED_SIG) == 1U);
+    REQUIRE(fixture.display.screen == DisplayScreen::POST_SPLASH);
+}
+
+TEST_CASE("Startup config load is deferred by 1-tick timer", "[system_ao][startup]")
+{
+    ConfigurationStoreMock store;
+    store.enqueueRead(validConfiguration());
+    Fixture fixture{store};
+
+    // Before first tick, readingConfig must not self-POST inside QActive::start().
+    fixture.drainAll();
+    REQUIRE(store.readCount == 0U);
+    REQUIRE(fixture.hasArmedTimer());
+
+    fixture.advanceStartupLoad();
+    REQUIRE(store.readCount == 1U);
+    REQUIRE(fixture.publishedSignalCount(Signals::CONFIG_LOADED_SIG) == 1U);
+}
+
+TEST_CASE("Missing configuration waits for provisioning and activates afterwards", "[system_ao][provisioning]")
+{
+    ConfigurationStoreMock store;
+    store.enqueueRead(std::unexpected(ConfigReaderError::CONFIGURATION_NOT_FOUND));
+    Fixture fixture{store};
+
+    fixture.advanceStartupLoad();
+
+    REQUIRE(store.readCount == 1U);
+    REQUIRE(store.writeCount == 0U);
+    REQUIRE(fixture.publishedSignalCount(Signals::CONFIG_LOADED_SIG) == 0U);
+    REQUIRE(fixture.publishedSignalCount(Signals::DISPLAY_SHOW_FIRST_CONFIGURATION_SIG) == 1U);
+    REQUIRE(fixture.display.screen == DisplayScreen::FIRST_CONFIGURATION);
+
+    store.enqueueRead(validConfiguration());
+    fixture.dispatchToSystem(Signals::PROVISIONING_DONE_SIG);
+    fixture.drainDisplayQueue();
+
+    REQUIRE(fixture.publishedSignalCount(Signals::CONFIG_LOADED_SIG) == 1U);
+    REQUIRE(fixture.display.screen == DisplayScreen::POST_SPLASH);
+}
+
+TEST_CASE("Storage read error raises critical fault and shows ERROR screen", "[system_ao][recovery]")
+{
+    ConfigurationStoreMock store;
+    store.enqueueRead(std::unexpected(ConfigReaderError::STORAGE_ERROR));
+    Fixture fixture{store};
+
+    fixture.advanceStartupLoad();
+
+    REQUIRE(store.readCount == 1U);
+    REQUIRE(store.writeCount == 0U);
+    REQUIRE(fixture.publishedSignalCount(Signals::CONFIG_LOADED_SIG) == 0U);
+    REQUIRE(fixture.publishedSignalCount(Signals::DISPLAY_SHOW_ERROR_SIG) == 1U);
+    REQUIRE(fixture.display.screen == DisplayScreen::ERROR);
+    REQUIRE(fixture.hasArmedTimer());
+}
+
+TEST_CASE("Unrecoverable fault defers hardware reset until reboot grace timeout", "[system_ao][recovery]")
+{
+    ConfigurationStoreMock store;
+    Fixture fixture{store};
+
+    FaultRaisedEvt fault{};
+    fault.sig = static_cast<QP::QSignal>(Signals::FAULT_RAISED_SIG);
+    fault.severity = FaultSeverity::Critical;
+    fault.recoverable = false;
+
+    fixture.systemAO.dispatch(&fault, 0U);
+    fixture.drainSystemQueue();
+
+    REQUIRE(fixture.hasArmedTimer());
+    REQUIRE(fixture.restartMock.callCount == 0U);
+
+    fixture.dispatchToSystem(Signals::RETRY_TIMEOUT_SIG);
+    REQUIRE(fixture.restartMock.callCount == 1U);
+}
+
+TEST_CASE("Recoverable fault retries configuration load and recovers", "[system_ao][recovery]")
+{
+    ConfigurationStoreMock store;
+    store.enqueueRead(std::unexpected(ConfigReaderError::STORAGE_ERROR));
+    store.enqueueRead(validConfiguration());
+    Fixture fixture{store};
+
+    fixture.advanceStartupLoad();
+    REQUIRE(fixture.display.screen == DisplayScreen::ERROR);
+
+    fixture.dispatchToSystem(Signals::RETRY_TIMEOUT_SIG);
+    fixture.advanceStartupLoad();
+
+    REQUIRE(store.readCount == 2U);
+    REQUIRE(fixture.publishedSignalCount(Signals::CONFIG_LOADED_SIG) == 1U);
+    REQUIRE(fixture.display.screen == DisplayScreen::POST_SPLASH);
+}
+
+TEST_CASE("Configuration changes published by UI are persisted by SystemAO", "[system_ao][configuration]")
+{
+    ConfigurationStoreMock store;
+    store.enqueueRead(validConfiguration(HomeScreen::main_menu));
+    Fixture fixture{store};
+
+    fixture.advanceStartupLoad();
+    fixture.tick(3000U);
+    fixture.drainDisplayQueue();
+
+    auto *const settings =
+        Q_NEW(ConfigurationSettingsEvt, static_cast<QP::QSignal>(Signals::CONFIG_CHANGED_SIG));
+    settings->language = Language::polish;
+    settings->screensaverScreen = ScreensaverScreen::sensors;
+    settings->homeScreen = HomeScreen::sensors;
+    QP::QF::PUBLISH(settings, &fixture.displayAO);
+    fixture.drainAll();
+
+    const auto storedConfiguration = store.storedConfiguration();
+    REQUIRE(store.readCount == 1U);
+    REQUIRE(store.writeCount == 1U);
+    REQUIRE(storedConfiguration.has_value());
+    REQUIRE(storedConfiguration->language == Language::polish);
+    REQUIRE(storedConfiguration->screensaverScreen == ScreensaverScreen::sensors);
+    REQUIRE(storedConfiguration->homeScreen == HomeScreen::sensors);
+    REQUIRE(fixture.publishedSignalCount(Signals::CONFIG_LOADED_SIG) == 2U);
+    REQUIRE(fixture.display.title == "MENU GLOWNE");
+}
+
+TEST_CASE("Configuration write failure shows ERROR and schedules recovery", "[system_ao][configuration][recovery]")
+{
+    ConfigurationStoreMock store;
+    store.enqueueRead(validConfiguration());
+    store.writeSucceeds = false;
+    Fixture fixture{store};
+
+    fixture.advanceStartupLoad();
+    fixture.tick(3000U);
+    fixture.drainDisplayQueue();
+
+    auto *const settings =
+        Q_NEW(ConfigurationSettingsEvt, static_cast<QP::QSignal>(Signals::CONFIG_CHANGED_SIG));
+    settings->language = Language::polish;
+    settings->screensaverScreen = ScreensaverScreen::sensors;
+    settings->homeScreen = HomeScreen::sensors;
+    QP::QF::PUBLISH(settings, &fixture.displayAO);
+    fixture.drainAll();
+
+    REQUIRE(store.writeCount == 1U);
+    REQUIRE(fixture.publishedSignalCount(Signals::CONFIG_LOADED_SIG) == 1U);
+    REQUIRE(fixture.publishedSignalCount(Signals::DISPLAY_SHOW_ERROR_SIG) == 1U);
+    REQUIRE(fixture.display.screen == DisplayScreen::ERROR);
+    REQUIRE(fixture.hasArmedTimer());
+}
+
+TEST_CASE("Recovery attempts are capped at three before hardware restart", "[system_ao][recovery]")
+{
+    ConfigurationStoreMock store;
+    for (std::size_t attempt{0U}; attempt < 8U; ++attempt)
     {
-        run(argv[1]);
-        std::cout << argv[1] << ": passed\n";
-        return 0;
+        store.enqueueRead(std::unexpected(ConfigReaderError::STORAGE_ERROR));
     }
-    catch (std::exception const &error)
+    Fixture fixture{store};
+
+    fixture.advanceStartupLoad();
+    for (std::size_t retry{0U}; retry < 3U; ++retry)
     {
-        std::cerr << argv[1] << ": " << error.what() << '\n';
-        return 1;
+        fixture.dispatchToSystem(Signals::RETRY_TIMEOUT_SIG);
+        fixture.advanceStartupLoad();
     }
+    fixture.dispatchToSystem(Signals::RETRY_TIMEOUT_SIG);
+    fixture.drainAll();
+
+    REQUIRE(store.readCount == 4U);
+    REQUIRE(fixture.publishedSignalCount(Signals::CONFIG_LOADED_SIG) == 0U);
+    REQUIRE(fixture.restartMock.callCount == 1U);
+}
+
+TEST_CASE("Operational stability for 10s resets retry counter", "[system_ao][recovery]")
+{
+    ConfigurationStoreMock store;
+    for (std::size_t failure{0U}; failure < 3U; ++failure)
+    {
+        store.enqueueRead(std::unexpected(ConfigReaderError::STORAGE_ERROR));
+    }
+    store.enqueueRead(validConfiguration());
+    Fixture fixture{store};
+
+    fixture.advanceStartupLoad();
+    for (std::size_t retry{0U}; retry < 3U; ++retry)
+    {
+        fixture.dispatchToSystem(Signals::RETRY_TIMEOUT_SIG);
+        fixture.advanceStartupLoad();
+    }
+    REQUIRE(fixture.publishedSignalCount(Signals::CONFIG_LOADED_SIG) == 1U);
+
+    fixture.tick(10000U);
+    fixture.drainAll();
+
+    FaultRaisedEvt fault{};
+    fault.sig = static_cast<QP::QSignal>(Signals::FAULT_RAISED_SIG);
+    fault.severity = FaultSeverity::Critical;
+    fault.recoverable = true;
+    fixture.systemAO.dispatch(&fault, 0U);
+    fixture.drainSystemQueue();
+    fixture.tick(200U);
+    fixture.drainSystemQueue();
+
+    REQUIRE(fixture.restartMock.callCount == 0U);
+}
+
+TEST_CASE("DisplayAO firstConfiguration cannot be escaped via BACK or HOME", "[display_ao][first_config]")
+{
+    ConfigurationStoreMock store;
+    store.enqueueRead(std::unexpected(ConfigReaderError::CONFIGURATION_NOT_FOUND));
+    Fixture fixture{store};
+
+    fixture.advanceStartupLoad();
+    REQUIRE(fixture.display.screen == DisplayScreen::FIRST_CONFIGURATION);
+
+    fixture.display.pushInput(DisplayInput::BACK);
+    fixture.display.pushInput(DisplayInput::HOME);
+    fixture.tick(50U);
+    fixture.drainDisplayQueue();
+
+    REQUIRE(fixture.display.screen == DisplayScreen::FIRST_CONFIGURATION);
+}
+
+TEST_CASE("DisplayAO screensaver is not overwritten by CONFIG_LOADED_SIG", "[display_ao][screensaver]")
+{
+    ConfigurationStoreMock store;
+    store.enqueueRead(validConfiguration(HomeScreen::main_menu, ScreensaverScreen::tank_level));
+    Fixture fixture{store};
+
+    fixture.advanceStartupLoad();
+    fixture.tick(3000U);
+    fixture.drainDisplayQueue();
+    REQUIRE(fixture.display.screen == DisplayScreen::MAIN_MENU);
+
+    // Enter screensaver after 60s of inactivity.
+    fixture.tick(60000U);
+    fixture.drainDisplayQueue();
+    REQUIRE(fixture.display.screen == DisplayScreen::TANK_LEVEL);
+
+    // Receiving CONFIG_LOADED_SIG while in screensaver must keep screensaver active.
+    auto *const evt =
+        Q_NEW(ConfigurationSettingsEvt, static_cast<QP::QSignal>(Signals::CONFIG_LOADED_SIG));
+    evt->language = Language::polish;
+    evt->screensaverScreen = ScreensaverScreen::tank_level;
+    evt->homeScreen = HomeScreen::main_menu;
+    QP::QF::PUBLISH(evt, &fixture.systemAO);
+    fixture.drainDisplayQueue();
+
+    REQUIRE(fixture.display.screen == DisplayScreen::TANK_LEVEL);
+    REQUIRE(fixture.display.title == "POZIOM ZBIORNIKA");
+}
+
+TEST_CASE("Published SYSTEM_RESET_REQ_SIG triggers controlled reboot", "[system_ao][reset]")
+{
+    ConfigurationStoreMock store;
+    store.enqueueRead(validConfiguration());
+    Fixture fixture{store};
+
+    fixture.advanceStartupLoad();
+
+    auto *const resetEvt =
+        Q_NEW(QP::QEvt, static_cast<QP::QSignal>(Signals::SYSTEM_RESET_REQ_SIG));
+    QP::QF::PUBLISH(resetEvt, &fixture.displayAO);
+    fixture.drainSystemQueue();
+
+    REQUIRE(fixture.restartMock.callCount == 0U);
+    fixture.tick(200U);
+    fixture.drainSystemQueue();
+    REQUIRE(fixture.restartMock.callCount == 1U);
+}
+
+TEST_CASE("Published FACTORY_RESET_REQ_SIG erases configuration and reboots", "[system_ao][reset]")
+{
+    ConfigurationStoreMock store;
+    store.enqueueRead(validConfiguration());
+    Fixture fixture{store};
+
+    fixture.advanceStartupLoad();
+    REQUIRE(store.storedConfiguration().has_value());
+
+    auto *const resetEvt =
+        Q_NEW(QP::QEvt, static_cast<QP::QSignal>(Signals::FACTORY_RESET_REQ_SIG));
+    QP::QF::PUBLISH(resetEvt, &fixture.displayAO);
+    fixture.drainSystemQueue();
+
+    REQUIRE(store.eraseCount == 1U);
+    REQUIRE_FALSE(store.storedConfiguration().has_value());
+    REQUIRE(fixture.restartMock.callCount == 0U);
+
+    fixture.tick(200U);
+    fixture.drainSystemQueue();
+    REQUIRE(fixture.restartMock.callCount == 1U);
+}
+
+TEST_CASE("FixedString enforces capacity and Configuration::isValid validates enums", "[configuration][unit]")
+{
+    configuration::FixedString<8U> value{};
+    REQUIRE(value.empty());
+    REQUIRE(value.assign("12345678"));
+    REQUIRE(value.size() == 8U);
+    REQUIRE(value.view() == "12345678");
+    REQUIRE_FALSE(value.assign("123456789"));
+    REQUIRE(value.view() == "12345678");
+
+    Configuration cfg{};
+    REQUIRE(configuration::isValid(cfg));
+    cfg.language = Language::count;
+    REQUIRE_FALSE(configuration::isValid(cfg));
+}
+
+TEST_CASE("ConfigurationCodec encodes, decodes, and rejects corrupted blobs", "[configuration][codec][unit]")
+{
+    const auto original = validConfiguration(
+        HomeScreen::sensors,
+        ScreensaverScreen::tank_level,
+        Language::polish);
+
+    const auto encoded = configuration::codec::encode(original);
+    REQUIRE(encoded.has_value());
+
+    const auto decoded = configuration::codec::decode(encoded.value());
+    REQUIRE(decoded.has_value());
+    REQUIRE(decoded->language == Language::polish);
+    REQUIRE(decoded->screensaverScreen == ScreensaverScreen::tank_level);
+    REQUIRE(decoded->homeScreen == HomeScreen::sensors);
+    REQUIRE(decoded->wifi.ssid == original.wifi.ssid);
+    REQUIRE(decoded->wifi.password == original.wifi.password);
+
+    // Corrupted payload must fail CRC32 validation.
+    auto corrupted = encoded.value();
+    corrupted.payload.ssid[0U] ^= static_cast<char>(0xFFU);
+    const auto corruptedResult = configuration::codec::decode(corrupted);
+    REQUIRE_FALSE(corruptedResult.has_value());
+    REQUIRE(corruptedResult.error() == ConfigReaderError::INVALID_FORMAT);
+
+    // Truncated byte span must be rejected.
+    std::array<std::byte, 4U> truncated{};
+    const auto truncatedResult = configuration::codec::decode(truncated);
+    REQUIRE_FALSE(truncatedResult.has_value());
+    REQUIRE(truncatedResult.error() == ConfigReaderError::INVALID_FORMAT);
+}
+
+TEST_CASE("OpenTelemetry RingSink and Logger record trace-correlated entries with drop tracking", "[observability][unit]")
+{
+    struct FakeClock final
+    {
+        std::uint64_t nowUs() const noexcept { return 42000U; }
+    };
+    struct NoOpCriticalSection final
+    {
+        std::uint32_t enter() noexcept { return 0U; }
+        void exit(std::uint32_t) noexcept {}
+    };
+
+    FakeClock clock{};
+    NoOpCriticalSection cs{};
+    observability::logs::RingSink<FakeClock, NoOpCriticalSection, 3U> sink{clock, cs};
+
+    observability::logs::TraceContext trace{};
+    trace.traceId[0U] = 0xABU;
+    trace.spanId[0U] = 0xCDU;
+    trace.flags = 1U;
+
+    const auto logger = observability::logs::Logger(
+                            observability::logs::scopes::SYSTEM_AO,
+                            observability::logs::LogEmitter::bind(sink))
+                            .withTrace(trace);
+
+    logger.info("Fault code={} attempt={}", 4099U, 1U);
+    logger.warn("Second record");
+    // RingSink<..., 3> holds N - 1 == 2 records; third write must be dropped and counted.
+    logger.error("Overflow record");
+
+    REQUIRE(sink.takeDropped() == 1U);
+
+    const auto first = sink.pop();
+    REQUIRE(first.has_value());
+    REQUIRE(first->timestampUs == 42000U);
+    REQUIRE(observability::logs::otelSeverityNumber(first->severity) == 9U);
+    REQUIRE(first->moduleId == observability::logs::scopes::SYSTEM_AO.id);
+    REQUIRE(first->trace.traceId[0U] == 0xABU);
+    REQUIRE(first->trace.spanId[0U] == 0xCDU);
+
+    std::array<char, 128U> rendered{};
+    (void)observability::logs::renderMessage(*first, rendered);
+    REQUIRE(std::string_view{rendered.data()} == "Fault code=4099 attempt=1");
+
+    const auto second = sink.pop();
+    REQUIRE(second.has_value());
+    REQUIRE(observability::logs::otelSeverityNumber(second->severity) == 13U);
+    REQUIRE_FALSE(sink.pop().has_value());
 }

@@ -1,5 +1,6 @@
 #include "runtime/actors/wifi_ao/WiFiAO.hh"
 
+#include <runtime/actors/common/EventBus.hh>
 #include <runtime/actors/common/Signals.hh>
 
 namespace runtime::actors
@@ -162,11 +163,11 @@ namespace runtime::actors
         switch (e->sig)
         {
         case Q_ENTRY_SIG:
-            QP::QF::PUBLISH(Q_NEW(QP::QEvt, Signals::NET_LINK_UP_SIG), this);
+            bus::publish<Signals::NET_LINK_UP_SIG>(this);
             return Q_HANDLED();
 
         case Q_EXIT_SIG:
-            QP::QF::PUBLISH(Q_NEW(QP::QEvt, Signals::NET_LINK_DOWN_SIG), this);
+            bus::publish<Signals::NET_LINK_DOWN_SIG>(this);
             return Q_HANDLED();
 
         case Q_INIT_SIG:

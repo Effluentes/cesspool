@@ -1,62 +1,24 @@
 #pragma once
 
 #include <cstdint>
-#include <type_traits>
 #include <qpcpp.hpp>
+#include <observability/logs/Logger.hh>
+#include <observability/logs/Scopes.hh>
+#include <runtime/actors/common/Events.hh>
 #include <runtime/actors/common/Signals.hh>
-#include <runtime/actors/common/ConfigurationSettingsEvt.hh>
 #include <runtime/actors/common/interface/SystemRestart.hh>
 #include <configuration/configuration/interface/ConfigurationStore.hh>
 
 namespace runtime::actors
 {
-    enum class FaultSeverity : std::uint8_t
-    {
-        Warning,
-        Critical
-    };
-
-    enum class FaultCode : std::uint32_t
-    {
-        Unknown = 0U,
-        ProvisioningInvalidConfiguration = 0x1001U,
-        ProvisioningAborted = 0x1002U,
-        ConfigurationStorageFailure = 0x1003U
-    };
-
-    struct FaultRaisedEvt final : public QP::QEvt
-    {
-        FaultCode faultCode{FaultCode::Unknown};
-        FaultSeverity severity{FaultSeverity::Warning};
-        bool recoverable{false};
-    };
-
-    // Unia wyznaczająca maksymalny rozmiar bloku w puli zdarzeń QP (QF::poolInit).
-    // Wszystkie składowe muszą być trywialnie destruowalne (POD).
-    union LargestEvt
-    {
-        QP::QEvt base;
-        FaultRaisedEvt faultRaised;
-        ConfigurationSettingsEvt configurationSettings;
-
-        LargestEvt() noexcept {}
-        ~LargestEvt() noexcept = default;
-    };
-
-    static_assert(std::is_trivially_destructible_v<FaultRaisedEvt>,
-                  "FaultRaisedEvt must be trivially destructible for QP event pool!");
-    static_assert(std::is_trivially_destructible_v<ConfigurationSettingsEvt>,
-                  "ConfigurationSettingsEvt must be trivially destructible for QP event pool!");
-    static_assert(std::is_trivially_destructible_v<LargestEvt>,
-                  "LargestEvt must be trivially destructible for QP event pool!");
-
     class SystemAO final : public QP::QActive
     {
     public:
         SystemAO(
             QP::QActive &provisioningAO,
             configuration::interface::ConfigurationStore &configStore,
-            common::interface::SystemRestart &systemRestart) noexcept;
+            common::interface::SystemRestart &systemRestart,
+            observability::logs::LogEmitter logEmitter = {}) noexcept;
 
         SystemAO(SystemAO const &) = delete;
         SystemAO &operator=(SystemAO const &) = delete;
@@ -73,7 +35,7 @@ namespace runtime::actors
         Q_STATE_DECL(faulted);
         Q_STATE_DECL(rebooting);
 
-        enum class ConfigLoadResult
+        enum class ConfigLoadResult : std::uint8_t
         {
             activated,
             unavailable,
@@ -82,13 +44,12 @@ namespace runtime::actors
 
         void raiseCriticalFault(FaultCode code, bool recoverable) noexcept;
         void notifyDisplayConfigReady() noexcept;
-        ConfigLoadResult tryLoadAndActivateConfig(
-            const char *successMsg,
-            const char *failureMsg) noexcept;
+        [[nodiscard]] ConfigLoadResult tryLoadAndActivateConfig() noexcept;
 
         QP::QActive &provisioningAO_;
         configuration::interface::ConfigurationStore &configStore_;
         common::interface::SystemRestart &systemRestart_;
+        observability::logs::Logger logger_;
         QP::QTimeEvt retryTimer_;
         QP::QTimeEvt operationalStableTimer_;
         QP::QTimeEvt configLoadTimer_;

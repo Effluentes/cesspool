@@ -1,0 +1,12 @@
+---
+description: ESP-IDF hardware adapter rules for platforms/esp32/
+globs: platforms/esp32/**
+alwaysApply: false
+---
+
+# ESP32 Adapter Rules
+
+- Implement pure interfaces from `packages/`; never leak ESP-IDF types into `packages/` or `runtime/`.
+- Avoid heap allocation (`std::unique_ptr`, `std::vector`, `std::string`) and hardware init inside constructors; use explicit `init() -> std::expected<void, Error>` and static storage.
+- Never permanently cache transient hardware/NVS init failures in `static const`.
+- Log via injected `observability::logs::Logger` / `Esp32ConsoleSink`; never use `std::printf`.

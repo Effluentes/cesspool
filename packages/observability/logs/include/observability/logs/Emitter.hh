@@ -4,30 +4,36 @@
 
 namespace observability::logs
 {
-    // Wymazanie typu bez virtuali i bez sterty: wskaźnik na funkcję + kontekst.
-    // Moduły w packages/ widzą tylko ten typ, nie znają konkretnego sinka
-    // (nie muszą być szablonami).
-    class LogEmitter
+    // Zero-heap, non-virtual type erasure: function pointer + opaque context.
+    // Domain and runtime modules depend only on LogEmitter, never on concrete sinks.
+    class LogEmitter final
     {
     public:
-        using Fn = void (*)(void *, const LogRecord &) noexcept;
+        using Fn = void (*)(void *, LogRecord const &) noexcept;
 
-        constexpr LogEmitter() noexcept = default; // pusty emitter odrzuca rekordy
-        constexpr LogEmitter(Fn fn, void *ctx) noexcept : fn_{fn}, ctx_{ctx} {}
+        constexpr LogEmitter() noexcept = default; // Default no-op emitter drops records.
+        constexpr LogEmitter(Fn fn, void *ctx) noexcept
+            : fn_{fn},
+              ctx_{ctx}
+        {
+        }
 
         template <LogSink S>
         [[nodiscard]] static LogEmitter bind(S &sink) noexcept
         {
             return LogEmitter{
-                [](void *c, const LogRecord &r) noexcept { static_cast<S *>(c)->write(r); },
+                [](void *context, LogRecord const &record) noexcept
+                {
+                    static_cast<S *>(context)->write(record);
+                },
                 &sink};
         }
 
-        void operator()(const LogRecord &r) const noexcept
+        void operator()(LogRecord const &record) const noexcept
         {
             if (fn_ != nullptr)
             {
-                fn_(ctx_, r);
+                fn_(ctx_, record);
             }
         }
 
