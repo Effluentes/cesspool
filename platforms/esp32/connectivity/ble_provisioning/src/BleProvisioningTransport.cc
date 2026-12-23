@@ -78,7 +78,7 @@ namespace esp32::connectivity
                 &workerControl_);
             if (worker_ == nullptr)
             {
-                return std::unexpected(Error::OPERATION_FAILED);
+                return std::unexpected(Error::operationFailed);
             }
         }
         passkey_ = passkey.value();

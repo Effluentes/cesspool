@@ -11,6 +11,9 @@
 5. [05. Configuration Persistence (ESP32 NVS v6 & Codec)](./architecture/05_configuration_nvs.md)
 6. [06. Target Architecture (Staff / Principal Embedded Blueprint)](./architecture/06_target_architecture_senior.md)
 
+## Embedded Lab (`docs/lab/`)
+- [Start with a replay, connect two ESP32s, switch to a Linux master and collect release evidence](./lab/README.md)
+
 ## Technical Backlog (`docs/backlog/`)
 - [Prioritized Improvements (P0–P3)](./backlog/improvements.md)
 

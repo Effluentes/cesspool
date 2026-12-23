@@ -1,0 +1,2 @@
+# Added on top of sdkconfig.defaults by platforms/esp32/simulator/build_firmware.sh.
+CONFIG_CESSPOOL_SIMULATOR=y

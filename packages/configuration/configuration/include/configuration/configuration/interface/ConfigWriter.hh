@@ -1,14 +1,15 @@
 #pragma once
 
 #include <configuration/configuration/Configuration.hh>
+
 #include <expected>
 
 namespace configuration::interface
 {
     enum class ConfigWriterError
     {
-        INVALID_ARGUMENT,
-        STORAGE_ERROR
+        invalidArgument,
+        storageError
     };
 
     class ConfigWriter

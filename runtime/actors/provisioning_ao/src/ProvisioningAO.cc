@@ -1,9 +1,10 @@
-#include "runtime/actors/provisioning_ao/ProvisioningAO.hh"
+#include <runtime/actors/provisioning_ao/ProvisioningAO.hh>
+
+#include <runtime/actors/common/EventBus.hh>
+#include <runtime/actors/common/TimeTicks.hh>
 
 #include <chrono>
 #include <utility>
-#include <runtime/actors/common/EventBus.hh>
-#include <runtime/actors/common/TimeTicks.hh>
 
 namespace runtime::actors
 {
@@ -22,19 +23,19 @@ namespace runtime::actors
         constexpr QP::QTimeEvtCtr LINGER_TICKS = toQpTicks(2s);
         constexpr QP::QTimeEvtCtr TRANSPORT_RESTART_TICKS = toQpTicks(10s);
         // Slots kept free for internal events when a peer floods the device with writes.
-        constexpr std::uint_fast16_t PEER_EVENT_MARGIN = 4U;
+        constexpr std::uint_fast16_t PEER_EVENT_MARGIN = 4U + PROGRESS_MARGIN;
 
         [[nodiscard]] constexpr ProvisioningError toProvisioningError(WiFiDisconnectReason reason) noexcept
         {
             switch (reason)
             {
-            case WiFiDisconnectReason::AUTHENTICATION_FAILED:
+            case WiFiDisconnectReason::authenticationFailed:
                 return ProvisioningError::authenticationFailed;
-            case WiFiDisconnectReason::ACCESS_POINT_NOT_FOUND:
+            case WiFiDisconnectReason::accessPointNotFound:
                 return ProvisioningError::accessPointNotFound;
-            case WiFiDisconnectReason::CONNECTION_LOST:
-            case WiFiDisconnectReason::TIMEOUT:
-            case WiFiDisconnectReason::UNSPECIFIED:
+            case WiFiDisconnectReason::connectionLost:
+            case WiFiDisconnectReason::timeout:
+            case WiFiDisconnectReason::unspecified:
             default:
                 return ProvisioningError::connectionFailed;
             }
@@ -44,7 +45,7 @@ namespace runtime::actors
     ProvisioningAO::ProvisioningAO(
         QP::QActive &networkAO,
         connectivity::interface::ProvisioningTransport &transport,
-        connectivity::interface::EntropySource &entropy,
+        security::interface::EntropySource &entropy,
         observability::logs::LogEmitter logEmitter) noexcept
         : QP::QActive(Q_STATE_CAST(&ProvisioningAO::initial)),
           networkAO_(networkAO),
@@ -95,7 +96,7 @@ namespace runtime::actors
 
     void ProvisioningAO::onTransportFailed() noexcept
     {
-        (void)bus::tryPost<Signals::PROVISIONING_TRANSPORT_FAILED_SIG>(*this, nullptr, 0U);
+        (void)bus::tryPost<Signals::PROVISIONING_TRANSPORT_FAILED_SIG>(*this, nullptr, PROGRESS_MARGIN);
     }
 
     void ProvisioningAO::openWindow() noexcept
@@ -174,6 +175,16 @@ namespace runtime::actors
         return tran(&ProvisioningAO::idle);
     }
 
+    Q_STATE_DEF(ProvisioningAO, supervised)
+    {
+        if (e->sig == Signals::ACTOR_PROGRESS_SIG)
+        {
+            progress_.dispatch(e);
+            return Q_HANDLED();
+        }
+        return super(&QP::QHsm::top);
+    }
+
     Q_STATE_DEF(ProvisioningAO, idle)
     {
         switch (e->sig)
@@ -198,7 +209,7 @@ namespace runtime::actors
 
         default:
         {
-            return super(&QP::QHsm::top);
+            return super(&ProvisioningAO::supervised);
         }
         }
     }
@@ -241,6 +252,17 @@ namespace runtime::actors
             return tran(&ProvisioningAO::unavailable);
         }
 
+        case Signals::PROVISIONING_RESTART_TIMEOUT_SIG:
+        {
+            // Must be handled here: a transition from unavailable to its own superstate would
+            // not run the entry action, which generates a passkey and starts the transport.
+            if (transportStarted_)
+            {
+                return Q_HANDLED(); // Late timeout; a newer session is already running.
+            }
+            return tran(&ProvisioningAO::active);
+        }
+
         case Signals::PROVISIONING_PAIRING_FAILED_SIG:
         {
             // A passkey is single-use: every failed attempt leaks information about it.
@@ -274,7 +296,7 @@ namespace runtime::actors
 
         default:
         {
-            return super(&QP::QHsm::top);
+            return super(&ProvisioningAO::supervised);
         }
         }
     }
@@ -287,6 +309,7 @@ namespace runtime::actors
         {
             logger_.error("Provisioning transport unavailable; retrying");
             peerConnected_ = false;
+            transportStarted_ = false;
             publishStatus(Phase::unavailable, Error::none);
             transport_.stop();
             restartTimer_.armX(TRANSPORT_RESTART_TICKS, 0U);
@@ -299,11 +322,7 @@ namespace runtime::actors
             return Q_HANDLED();
         }
 
-        case Signals::PROVISIONING_RESTART_TIMEOUT_SIG:
-        {
-            return tran(&ProvisioningAO::active);
-        }
-
+        // PROVISIONING_RESTART_TIMEOUT_SIG is left to active, which can re-enter itself.
         case Signals::PROVISIONING_PEER_DISCONNECTED_SIG:
         case Signals::PROVISIONING_PAIRING_FAILED_SIG:
         case Signals::PROVISIONING_TRANSPORT_FAILED_SIG:

@@ -16,9 +16,9 @@ disable-model-invocation: true
 - **Event pool safety:** Register payload events in `EventTraits<Signals>` and `LargestEvt` with `static_assert(std::is_trivially_destructible_v<T>)`.
 - **Startup & timers:** Never self-`POST` in startup `Q_ENTRY_SIG` (use 1 ms `QTimeEvt`). Disarm every timer in matching `Q_EXIT_SIG`.
 - **Logging:** Use injected `observability::logs::Logger` (`Scopes.hh`); never add `std::printf`.
-- **NVS & C++26:** Append persisted enums only before `count`; keep warning-clean under C++26 + `cmake/gcc_flags.cmake` (`-Werror`).
+- **NVS & C++26:** Append persisted enums only before `count`; keep warning-clean under C++26 + `cmake/CompilerWarnings.cmake` (`-Werror`).
 
 ## Verification
-1. Update/add Catch2 `TEST_CASE`s in `runtime/actors/system_ao/tests/SystemAOHostTests.cc`.
-2. **Only when explicitly requested by the user**, run targeted Catch2 tags (`./build/system-ao-host-tests/SystemAOHostTests "[tag]"`) or `bash runtime/actors/system_ao/tests/run_host_tests.sh` / `idf.py build`. Never run builds/tests unprompted.
+1. Update/add Catch2 `TEST_CASE`s: actors in `runtime/actors/system_ao/tests/SystemAOHostTests.cc`, domain code in `packages/*/*/tests/`.
+2. **Only when explicitly requested by the user**, run targeted Catch2 tags (`./build/host-tests/bin/SystemAOHostTests "[tag]"`) or `idf.py host_tests` / `idf.py build`. Never run builds/tests unprompted.
 3. Sync memory via `cesspool-context-sync` and explicitly note if build/tests were not run.

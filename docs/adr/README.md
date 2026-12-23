@@ -16,3 +16,9 @@ Each significant architectural decision has its own file following `adr_NNN_shor
 | [ADR-010](./adr_010_cloud_configuration_sync.md) | Server Configuration Sync over HTTPS with Decorated Payload Formats | Accepted | 2026-12-23 |
 | [ADR-011](./adr_011_flash_layout_4mb.md) | 4 MB Flash Layout with Two OTA Slots and Versioned `sdkconfig.defaults` | Accepted | 2026-12-23 |
 | [ADR-012](./adr_012_zero_trust_identity_and_user_server.md) | Zero-Trust Device Identity and User-Selected Server | Accepted | 2026-12-23 |
+| [ADR-013](./adr_013_simulator_provisioning_transport.md) | Separate Simulator Firmware with a Simulated Provisioning Transport | Accepted | 2026-12-23 |
+| [ADR-014](./adr_014_test_levels_and_deterministic_qp_port.md) | Host Test Levels and a Deterministic QP Port | Accepted | 2026-12-23 |
+| [ADR-015](./adr_015_rnd_flags_and_log_upload.md) | Remote R&D Flags, Server Protocol v2 and Log Upload | Accepted | 2026-12-23 |
+| [ADR-016](./adr_016_layer_rules_and_input_port.md) | Checked Layer Rules, Presentation Package and Separate Input Port | Accepted | 2026-12-23 |
+| [ADR-017](./adr_017_foundation_and_responsibilities.md) | Foundation Package, One Preferences Type and Naming Rules | Accepted | 2026-12-23 |
+| [ADR-018](./adr_018_telemetry_lab_and_radio_v1.md) | Deterministic Telemetry Lab and Authenticated Radio v1 | Accepted | 2026-12-23 |

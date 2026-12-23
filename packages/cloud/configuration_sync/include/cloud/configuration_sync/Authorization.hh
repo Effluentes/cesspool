@@ -12,7 +12,7 @@ namespace cloud
     inline constexpr std::string_view AUTHORIZATION_SCHEME = "Bearer ";
 
     using AuthorizationHeader =
-        configuration::FixedString<AUTHORIZATION_SCHEME.size() + (2U * configuration::DeviceCredential::SIZE)>;
+        foundation::FixedString<AUTHORIZATION_SCHEME.size() + (2U * configuration::DeviceCredential::SIZE)>;
 
     // "Bearer " followed by the credential in lowercase hex. The server must store only a
     // SHA-256 hash of the credential and identify the device by it, never by the device ID.

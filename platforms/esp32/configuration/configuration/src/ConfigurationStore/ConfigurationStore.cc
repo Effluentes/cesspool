@@ -1,13 +1,14 @@
 #include <esp32/configuration/configuration/ConfigurationStore/ConfigurationStore.hh>
-#include <configuration/configuration/ConfigurationCodec.hh>
 
-#include <esp_err.h>
-#include <nvs.h>
-#include <nvs_flash.h>
+#include <configuration/configuration/ConfigurationCodec.hh>
 
 #include <array>
 #include <cstddef>
 #include <span>
+
+#include <esp_err.h>
+#include <nvs.h>
+#include <nvs_flash.h>
 
 namespace esp32::configuration
 {
@@ -118,13 +119,13 @@ namespace esp32::configuration
             }
             if (result == ESP_ERR_NVS_NOT_FOUND)
             {
-                return std::unexpected(Error::CONFIGURATION_NOT_FOUND);
+                return std::unexpected(Error::configurationNotFound);
             }
             if (result == ESP_ERR_NVS_INVALID_LENGTH || result == ESP_ERR_NVS_TYPE_MISMATCH)
             {
-                return std::unexpected(Error::INVALID_FORMAT);
+                return std::unexpected(Error::invalidFormat);
             }
-            return std::unexpected(Error::STORAGE_ERROR);
+            return std::unexpected(Error::storageError);
         }
     } // namespace
 
@@ -138,11 +139,11 @@ namespace esp32::configuration
         const auto openResult = openConfigurationNamespace(NVS_READONLY, handle, logger_);
         if (!openResult.initializationFailed && openResult.status == ESP_ERR_NVS_NOT_FOUND)
         {
-            return std::unexpected(Error::CONFIGURATION_NOT_FOUND);
+            return std::unexpected(Error::configurationNotFound);
         }
         if (openResult.status != ESP_OK)
         {
-            return std::unexpected(Error::STORAGE_ERROR);
+            return std::unexpected(Error::storageError);
         }
 
         // Records written by older firmware are shorter; the codec recognizes them by size.
@@ -175,14 +176,14 @@ namespace esp32::configuration
         detail::NvsHandle handle{};
         if (openConfigurationNamespace(NVS_READWRITE, handle, logger_).status != ESP_OK)
         {
-            return std::unexpected(Error::STORAGE_ERROR);
+            return std::unexpected(Error::storageError);
         }
 
         const auto &blob = encoded.value();
         if (nvs_set_blob(handle.get(), detail::CONFIGURATION_BLOB_KEY, &blob, sizeof(blob)) != ESP_OK ||
             nvs_commit(handle.get()) != ESP_OK)
         {
-            return std::unexpected(Error::STORAGE_ERROR);
+            return std::unexpected(Error::storageError);
         }
 
         return {};
@@ -201,18 +202,18 @@ namespace esp32::configuration
         }
         if (openResult.status != ESP_OK)
         {
-            return std::unexpected(Error::STORAGE_ERROR);
+            return std::unexpected(Error::storageError);
         }
 
         const auto eraseResult = nvs_erase_key(handle.get(), detail::CONFIGURATION_BLOB_KEY);
         if (eraseResult != ESP_OK && eraseResult != ESP_ERR_NVS_NOT_FOUND)
         {
-            return std::unexpected(Error::STORAGE_ERROR);
+            return std::unexpected(Error::storageError);
         }
 
         if (eraseResult == ESP_OK && nvs_commit(handle.get()) != ESP_OK)
         {
-            return std::unexpected(Error::STORAGE_ERROR);
+            return std::unexpected(Error::storageError);
         }
 
         return {};

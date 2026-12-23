@@ -9,6 +9,8 @@ alwaysApply: false
 - Use `bus::publish<Sig>`, `bus::post<Sig>`, `bus::subscribe<Sig>` (`EventBus.hh`) and `toQpTicks(std::chrono::milliseconds)` (`TimeTicks.hh`); no raw `Q_NEW` or magic tick counts.
 - Never self-`POST` in `Q_ENTRY_SIG` of startup states (use a 1 ms `QTimeEvt`).
 - Every `QTimeEvt` armed in `Q_ENTRY_SIG` must be disarmed in `Q_EXIT_SIG`.
+- Repeat a one-shot timer from an event handler with `rearm()`, never `armX()`: a late timeout may arrive in a state that has already armed the timer, and `armX()` then asserts and reboots the device.
+- `tran()` from a substate to its own superstate does not run the superstate entry again. To restart the superstate, handle the event in the superstate itself.
 - Every payload event must be registered in `EventTraits<Signals>` and `LargestEvt` with `static_assert(std::is_trivially_destructible_v<T>)`.
 - Log only via constructor-injected `observability::logs::Logger` (`Scopes.hh`); never use `std::printf`.
 - Keep Active Object priorities unique and non-zero (`SystemOrchestrator.hh` enforces this at compile time).

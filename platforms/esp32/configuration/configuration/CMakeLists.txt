@@ -1,8 +1,5 @@
 idf_component_register(
-  SRCS
-    src/ConfigurationStore/ConfigurationStore.cc
-  INCLUDE_DIRS
-    include
-    ${CMAKE_SOURCE_DIR}/packages/configuration/configuration/include
-    ${CMAKE_SOURCE_DIR}/packages/observability/logs/include
+  SRCS src/ConfigurationStore/ConfigurationStore.cc
+  INCLUDE_DIRS include
   PRIV_REQUIRES nvs_flash)
+target_link_libraries(${COMPONENT_LIB} PUBLIC configuration::configuration observability::logs)

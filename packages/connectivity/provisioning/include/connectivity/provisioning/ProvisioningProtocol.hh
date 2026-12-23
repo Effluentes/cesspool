@@ -174,7 +174,7 @@ namespace connectivity::provisioning
         return command;
     }
 
-    // Reference encoder for the phone application, the sandbox and tests.
+    // Reference encoder for the phone application, the simulator and tests.
     // Returns the number of bytes written, or 0 when the buffer is too small.
     [[nodiscard]] constexpr std::size_t encodeCommand(
         ProvisionCommand const &command, std::span<std::byte> output) noexcept

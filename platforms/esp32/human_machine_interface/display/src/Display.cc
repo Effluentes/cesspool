@@ -1,20 +1,14 @@
-#include "esp32/human_machine_interface/display/Display.hh"
+#include <esp32/human_machine_interface/display/Display.hh>
 
 #include <cstdint>
-#include <driver/gpio.h>
-#include <esp_err.h>
-#include <esp32_hw_i2c.h>
 #include <span>
+
+#include <esp32_hw_i2c.h>
+#include <esp_err.h>
 #include <u8g2.h>
 
 namespace
 {
-    constexpr gpio_num_t ENCODER_CLK_PIN = GPIO_NUM_16;
-    constexpr gpio_num_t ENCODER_DT_PIN = GPIO_NUM_17;
-    constexpr gpio_num_t ENCODER_SW_PIN = GPIO_NUM_18;
-    constexpr gpio_num_t HOME_BUTTON_PIN = GPIO_NUM_26;
-    constexpr gpio_num_t BACK_BUTTON_PIN = GPIO_NUM_27;
-
     const char *textOrEmpty(const char *text) noexcept
     {
         return text != nullptr ? text : "";
@@ -76,49 +70,11 @@ namespace
         }
     }
 
-    struct DebouncedButton
-    {
-        explicit DebouncedButton(gpio_num_t buttonPin) noexcept : pin(buttonPin) {}
-
-        bool pressed() noexcept
-        {
-            constexpr std::uint8_t STABLE_SAMPLES = 3U;
-            bool const rawHigh = gpio_get_level(pin) != 0;
-
-            if (rawHigh != candidateHigh)
-            {
-                candidateHigh = rawHigh;
-                candidateSamples = 0U;
-            }
-            else if (candidateSamples < STABLE_SAMPLES)
-            {
-                ++candidateSamples;
-            }
-
-            if ((candidateSamples >= STABLE_SAMPLES) && (candidateHigh != stableHigh))
-            {
-                stableHigh = candidateHigh;
-                return !stableHigh;
-            }
-
-            return false;
-        }
-
-        gpio_num_t pin;
-        bool stableHigh{true};
-        bool candidateHigh{true};
-        std::uint8_t candidateSamples{0U};
-    };
-
     // Static hardware context (zero heap allocation; matches u8g2's global default I2C context).
     struct HardwareState
     {
         u8g2_esp32_i2c_ctx_t i2cContext{};
         u8g2_t u8g2{};
-        DebouncedButton encoderSwitch{ENCODER_SW_PIN};
-        DebouncedButton homeButton{HOME_BUTTON_PIN};
-        DebouncedButton backButton{BACK_BUTTON_PIN};
-        bool lastEncoderClockHigh{true};
         bool initialized{false};
     };
 
@@ -139,28 +95,10 @@ namespace esp32::human_machine_interface
             return {};
         }
 
-        gpio_config_t inputConfig{};
-        inputConfig.pin_bit_mask =
-            (1ULL << ENCODER_CLK_PIN) |
-            (1ULL << ENCODER_DT_PIN) |
-            (1ULL << ENCODER_SW_PIN) |
-            (1ULL << HOME_BUTTON_PIN) |
-            (1ULL << BACK_BUTTON_PIN);
-        inputConfig.mode = GPIO_MODE_INPUT;
-        inputConfig.pull_up_en = GPIO_PULLUP_ENABLE;
-        inputConfig.pull_down_en = GPIO_PULLDOWN_DISABLE;
-        inputConfig.intr_type = GPIO_INTR_DISABLE;
-
-        if (gpio_config(&inputConfig) != ESP_OK)
-        {
-            return std::unexpected(DisplayError::InitializationFailed);
-        }
-        hw.lastEncoderClockHigh = gpio_get_level(ENCODER_CLK_PIN) != 0;
-
         hw.i2cContext.cfg = U8G2_ESP32_I2C_CONFIG_DEFAULT();
         if (u8g2_esp32_i2c_set_default_context(&hw.i2cContext) != ESP_OK)
         {
-            return std::unexpected(DisplayError::InitializationFailed);
+            return std::unexpected(DisplayError::initializationFailed);
         }
 
         u8g2_Setup_ssd1306_i2c_128x64_noname_f(
@@ -195,26 +133,26 @@ namespace esp32::human_machine_interface
 
         switch (screen)
         {
-        case DisplayScreen::ERROR:
-        case DisplayScreen::SPLASH:
-        case DisplayScreen::POST_SPLASH:
+        case DisplayScreen::error:
+        case DisplayScreen::splash:
+        case DisplayScreen::postSplash:
             showCenteredMessageScreen(content);
             break;
-        case DisplayScreen::MAIN_MENU:
-        case DisplayScreen::SETTINGS:
-        case DisplayScreen::SCREENSAVER_SETTINGS:
-        case DisplayScreen::LANGUAGE_SETTINGS:
-        case DisplayScreen::HOME_SCREEN_SETTINGS:
+        case DisplayScreen::mainMenu:
+        case DisplayScreen::settings:
+        case DisplayScreen::screensaverSettings:
+        case DisplayScreen::languageSettings:
+        case DisplayScreen::homeScreenSettings:
             showMenuScreen(content, selectedItem);
             break;
-        case DisplayScreen::SENSORS:
+        case DisplayScreen::sensors:
             showSensorsScreen(content);
             break;
-        case DisplayScreen::TANK_LEVEL:
+        case DisplayScreen::tankLevel:
             showTankLevelScreen(content);
             break;
-        case DisplayScreen::FIRST_CONFIGURATION:
-        case DisplayScreen::DEVICE_CLAIM:
+        case DisplayScreen::firstConfiguration:
+        case DisplayScreen::deviceClaim:
             showFirstConfigurationScreen(content);
             break;
         default:
@@ -222,43 +160,6 @@ namespace esp32::human_machine_interface
         }
 
         u8g2_SendBuffer(&u8g2);
-    }
-
-    DisplayInput Display::readInput()
-    {
-        auto &hw = hardwareState();
-        if (!hw.initialized)
-        {
-            return DisplayInput::NONE;
-        }
-
-        bool const homePressed = hw.homeButton.pressed();
-        bool const backPressed = hw.backButton.pressed();
-        bool const selectPressed = hw.encoderSwitch.pressed();
-        bool const clockHigh = gpio_get_level(ENCODER_CLK_PIN) != 0;
-        DisplayInput rotation = DisplayInput::NONE;
-
-        if (hw.lastEncoderClockHigh && !clockHigh)
-        {
-            rotation = gpio_get_level(ENCODER_DT_PIN) == 0
-                           ? DisplayInput::NEXT
-                           : DisplayInput::PREVIOUS;
-        }
-        hw.lastEncoderClockHigh = clockHigh;
-
-        if (homePressed)
-        {
-            return DisplayInput::HOME;
-        }
-        if (backPressed)
-        {
-            return DisplayInput::BACK;
-        }
-        if (selectPressed)
-        {
-            return DisplayInput::SELECT;
-        }
-        return rotation;
     }
 
     void Display::showCenteredMessageScreen(DisplayContent const &content)

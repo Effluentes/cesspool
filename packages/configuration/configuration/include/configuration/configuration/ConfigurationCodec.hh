@@ -3,6 +3,7 @@
 #include <configuration/configuration/Configuration.hh>
 #include <configuration/configuration/interface/ConfigReader.hh>
 #include <configuration/configuration/interface/ConfigWriter.hh>
+#include <foundation/core/Crc32.hh>
 
 #include <algorithm>
 #include <array>
@@ -56,57 +57,11 @@ namespace configuration::codec
     static_assert(std::is_trivially_copyable_v<PersistedConfigurationBlob>);
     static_assert(std::is_trivially_destructible_v<PersistedConfigurationBlob>);
 
-    [[nodiscard]] constexpr std::uint32_t computeCrc32(std::span<std::byte const> bytes) noexcept
-    {
-        std::uint32_t crc = 0xFFFFFFFFU;
-        for (const auto byte : bytes)
-        {
-            crc ^= std::to_integer<std::uint32_t>(byte);
-            for (std::uint8_t bit = 0U; bit < 8U; ++bit)
-            {
-                const auto lsb = crc & 1U;
-                crc >>= 1U;
-                if (lsb != 0U)
-                {
-                    crc ^= 0xEDB88320U;
-                }
-            }
-        }
-        return ~crc;
-    }
-
-    namespace detail
-    {
-        [[nodiscard]] constexpr std::uint32_t computeCrc32String(std::string_view text) noexcept
-        {
-            std::uint32_t crc = 0xFFFFFFFFU;
-            for (const char ch : text)
-            {
-                crc ^= static_cast<std::uint32_t>(static_cast<unsigned char>(ch));
-                for (std::uint8_t bit = 0U; bit < 8U; ++bit)
-                {
-                    const auto lsb = crc & 1U;
-                    crc >>= 1U;
-                    if (lsb != 0U)
-                    {
-                        crc ^= 0xEDB88320U;
-                    }
-                }
-            }
-            return ~crc;
-        }
-
-        // Standard IEEE 802.3 CRC-32 check value for ASCII "123456789".
-        static_assert(
-            computeCrc32String("123456789") == 0xCBF43926U,
-            "IEEE 802.3 CRC-32 compile-time self-test failed");
-    } // namespace detail
-
     [[nodiscard]] constexpr std::uint32_t computePayloadCrc32(
         PersistedConfigurationPayload const &payload) noexcept
     {
         const auto bytes = std::bit_cast<std::array<std::byte, sizeof(PersistedConfigurationPayload)>>(payload);
-        return computeCrc32(bytes);
+        return foundation::crc32(bytes);
     }
 
     [[nodiscard]] constexpr std::expected<PersistedConfigurationBlob, interface::ConfigWriterError>
@@ -114,15 +69,15 @@ namespace configuration::codec
     {
         if (!isValid(configuration))
         {
-            return std::unexpected(interface::ConfigWriterError::INVALID_ARGUMENT);
+            return std::unexpected(interface::ConfigWriterError::invalidArgument);
         }
 
         PersistedConfigurationBlob blob{};
         blob.payload.magic = CONFIGURATION_MAGIC;
         blob.payload.schemaVersion = CONFIGURATION_SCHEMA_VERSION;
-        blob.payload.language = std::to_underlying(configuration.language);
-        blob.payload.screensaverScreen = std::to_underlying(configuration.screensaverScreen);
-        blob.payload.homeScreen = std::to_underlying(configuration.homeScreen);
+        blob.payload.language = std::to_underlying(configuration.preferences.language);
+        blob.payload.screensaverScreen = std::to_underlying(configuration.preferences.screensaverScreen);
+        blob.payload.homeScreen = std::to_underlying(configuration.preferences.homeScreen);
         blob.payload.ssidLength = static_cast<std::uint8_t>(configuration.wifi.ssid.size());
         blob.payload.passwordLength = static_cast<std::uint8_t>(configuration.wifi.password.size());
         blob.payload.serverUrlLength = static_cast<std::uint8_t>(configuration.serverUrl.size());
@@ -146,7 +101,7 @@ namespace configuration::codec
 
         if (blob.crc32 != computePayloadCrc32(blob.payload))
         {
-            return std::unexpected(Error::INVALID_FORMAT);
+            return std::unexpected(Error::invalidFormat);
         }
 
         const auto &payload = blob.payload;
@@ -156,13 +111,14 @@ namespace configuration::codec
             payload.passwordLength > MAX_WIFI_PASSWORD_LENGTH ||
             payload.serverUrlLength > MAX_SERVER_URL_LENGTH)
         {
-            return std::unexpected(Error::INVALID_FORMAT);
+            return std::unexpected(Error::invalidFormat);
         }
 
         Configuration configuration{};
-        configuration.language = static_cast<Language>(payload.language);
-        configuration.screensaverScreen = static_cast<ScreensaverScreen>(payload.screensaverScreen);
-        configuration.homeScreen = static_cast<HomeScreen>(payload.homeScreen);
+        configuration.preferences.language = static_cast<Language>(payload.language);
+        configuration.preferences.screensaverScreen =
+            static_cast<ScreensaverScreen>(payload.screensaverScreen);
+        configuration.preferences.homeScreen = static_cast<HomeScreen>(payload.homeScreen);
         configuration.deviceCredential.bytes = payload.deviceCredential;
 
         if (!configuration.wifi.ssid.assign(
@@ -173,7 +129,7 @@ namespace configuration::codec
                 std::string_view{payload.serverUrl.data(), payload.serverUrlLength}) ||
             !isValid(configuration))
         {
-            return std::unexpected(Error::INVALID_FORMAT);
+            return std::unexpected(Error::invalidFormat);
         }
 
         return configuration;
@@ -186,12 +142,12 @@ namespace configuration::codec
         [[nodiscard]] constexpr std::expected<Configuration, interface::ConfigReaderError>
         decodeSchema5(std::span<std::byte const> rawBytes) noexcept
         {
-            constexpr auto INVALID = interface::ConfigReaderError::INVALID_FORMAT;
+            constexpr auto INVALID = interface::ConfigReaderError::invalidFormat;
 
             std::array<std::byte, sizeof(std::uint32_t)> storedCrc{};
             std::ranges::copy(rawBytes.last(storedCrc.size()), storedCrc.begin());
             const auto payloadBytes = rawBytes.first(LEGACY_PAYLOAD_SIZE_5);
-            if (std::bit_cast<std::uint32_t>(storedCrc) != computeCrc32(payloadBytes))
+            if (std::bit_cast<std::uint32_t>(storedCrc) != foundation::crc32(payloadBytes))
             {
                 return std::unexpected(INVALID);
             }
@@ -220,7 +176,7 @@ namespace configuration::codec
         }
         if (rawBytes.size() != sizeof(PersistedConfigurationBlob))
         {
-            return std::unexpected(interface::ConfigReaderError::INVALID_FORMAT);
+            return std::unexpected(interface::ConfigReaderError::invalidFormat);
         }
 
         std::array<std::byte, sizeof(PersistedConfigurationBlob)> alignedBytes{};

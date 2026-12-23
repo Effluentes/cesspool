@@ -9,12 +9,12 @@ namespace observability::logs
     // making OTLP serialization a direct cast with zero lookup overhead.
     enum class Severity : std::uint8_t
     {
-        Trace = 1,
-        Debug = 5,
-        Info = 9,
-        Warn = 13,
-        Error = 17,
-        Fatal = 21,
+        trace = 1,
+        debug = 5,
+        info = 9,
+        warn = 13,
+        error = 17,
+        fatal = 21,
     };
 
     [[nodiscard]] constexpr std::uint8_t otelSeverityNumber(Severity s) noexcept
@@ -26,17 +26,17 @@ namespace observability::logs
     {
         switch (s)
         {
-        case Severity::Trace:
+        case Severity::trace:
             return "TRACE";
-        case Severity::Debug:
+        case Severity::debug:
             return "DEBUG";
-        case Severity::Info:
+        case Severity::info:
             return "INFO";
-        case Severity::Warn:
+        case Severity::warn:
             return "WARN";
-        case Severity::Error:
+        case Severity::error:
             return "ERROR";
-        case Severity::Fatal:
+        case Severity::fatal:
             return "FATAL";
         default:
             return "UNSPECIFIED";

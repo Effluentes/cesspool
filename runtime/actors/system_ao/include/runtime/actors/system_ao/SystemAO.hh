@@ -1,14 +1,17 @@
 #pragma once
 
-#include <cstdint>
-#include <qpcpp.hpp>
+#include <configuration/configuration/interface/ConfigurationStore.hh>
+#include <device/lifecycle/interface/SystemRestart.hh>
 #include <observability/logs/Logger.hh>
 #include <observability/logs/Scopes.hh>
 #include <runtime/actors/common/Events.hh>
+#include <runtime/actors/common/ProgressSignal.hh>
 #include <runtime/actors/common/Signals.hh>
-#include <runtime/actors/common/interface/SystemRestart.hh>
-#include <configuration/configuration/interface/ConfigurationStore.hh>
-#include <connectivity/provisioning/interface/EntropySource.hh>
+#include <security/entropy/interface/EntropySource.hh>
+
+#include <cstdint>
+
+#include <qpcpp.hpp>
 
 namespace runtime::actors
 {
@@ -19,8 +22,8 @@ namespace runtime::actors
             QP::QActive &provisioningAO,
             QP::QActive &networkAO,
             configuration::interface::ConfigurationStore &configStore,
-            common::interface::SystemRestart &systemRestart,
-            connectivity::interface::EntropySource &entropy,
+            device::interface::SystemRestart &systemRestart,
+            security::interface::EntropySource &entropy,
             observability::logs::LogEmitter logEmitter = {}) noexcept;
 
         SystemAO(SystemAO const &) = delete;
@@ -28,8 +31,11 @@ namespace runtime::actors
         SystemAO(SystemAO &&) = delete;
         SystemAO &operator=(SystemAO &&) = delete;
 
+        void startProgress(ProgressSignal::Callback callback) noexcept { progress_.start(callback); }
+
     private:
         Q_STATE_DECL(initial);
+        Q_STATE_DECL(supervised);
         Q_STATE_DECL(alive);
         Q_STATE_DECL(initializing);
         Q_STATE_DECL(readingConfig);
@@ -46,10 +52,9 @@ namespace runtime::actors
         };
 
         void raiseCriticalFault(FaultCode code, bool recoverable) noexcept;
-        void notifyDisplayConfigReady() noexcept;
+        void publishPreferences() noexcept;
         void requestNetworkConnection() noexcept;
         void commitProvisionedNetwork(ProvisionedNetworkEvt const &network) noexcept;
-        [[nodiscard]] configuration::DeviceCredential generateDeviceCredential() noexcept;
         void ensureDeviceCredential() noexcept;
         void announceServer() noexcept;
         [[nodiscard]] ConfigLoadResult tryLoadAndActivateConfig() noexcept;
@@ -57,21 +62,18 @@ namespace runtime::actors
         QP::QActive &provisioningAO_;
         QP::QActive &networkAO_;
         configuration::interface::ConfigurationStore &configStore_;
-        common::interface::SystemRestart &systemRestart_;
-        connectivity::interface::EntropySource &entropy_;
+        device::interface::SystemRestart &systemRestart_;
+        security::interface::EntropySource &entropy_;
         observability::logs::Logger logger_;
         QP::QTimeEvt retryTimer_;
         QP::QTimeEvt operationalStableTimer_;
         QP::QTimeEvt configLoadTimer_;
+        ProgressSignal progress_{*this};
 
         configuration::Configuration activeConfiguration_{};
-        FaultCode faultCode_{FaultCode::Unknown};
+        FaultCode faultCode_{FaultCode::unknown};
         std::uint8_t retryAttempts_{0U};
-        bool hasConfiguration_{false};
         bool faultRecoverable_{false};
-        bool warningFaultActive_{false};
-
-        static constexpr std::uint8_t maxRecoveryAttempts_{3U};
     };
 
 } // namespace runtime::actors

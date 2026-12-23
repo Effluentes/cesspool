@@ -9,7 +9,7 @@
   3. Ownership uses a claim code, similar to the OAuth 2.0 device authorization grant (RFC 8628): the server issues a short code, the display shows it, and the user enters it in their account.
   4. Settings are proposed through `CONFIG_CHANGED_SIG`. A revision counts as applied only after `SystemAO` confirms persistence with `CONFIG_LOADED_SIG`.
   5. Failures use exponential backoff with jitter (2 s to 5 min) and never affect Wi-Fi or local operation.
-- **Wire format v1 (little-endian, `application/vnd.cesspool.config.v1`):**
+- **Wire format v1 (little-endian, `application/vnd.cesspool.config.v1`), extended by v2 in [ADR-015](./adr_015_rnd_flags_and_log_upload.md):**
   - Frame: `'C' 'S' version(1) type(1) payload crc32(4)`
   - Request: `knownRevision(4) deviceIdLength(1) deviceId`
   - Response: `kind(1) revision(4) pollSeconds(2) language(1) screensaverScreen(1) homeScreen(1) claimCodeLength(1) claimCode`

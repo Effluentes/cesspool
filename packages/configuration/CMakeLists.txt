@@ -1,2 +1,2 @@
-add_package()
-add_module(configuration)
+add_subdirectory(configuration)
+add_subdirectory(rnd_flags)

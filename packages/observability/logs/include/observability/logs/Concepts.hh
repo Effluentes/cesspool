@@ -1,9 +1,9 @@
 #pragma once
 
+#include <observability/logs/LogRecord.hh>
+
 #include <concepts>
 #include <cstdint>
-
-#include "observability/logs/LogRecord.hh"
 
 namespace observability::logs
 {

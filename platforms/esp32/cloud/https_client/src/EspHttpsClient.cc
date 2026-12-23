@@ -1,14 +1,14 @@
 #include <esp32/cloud/EspHttpsClient.hh>
 
-#include <esp_crt_bundle.h>
-#include <esp_http_client.h>
-
 #include <algorithm>
 #include <memory>
 #include <span>
 #include <string_view>
-#include <strings.h>
 #include <type_traits>
+
+#include <esp_crt_bundle.h>
+#include <esp_http_client.h>
+#include <strings.h>
 
 namespace esp32::cloud
 {
@@ -77,7 +77,7 @@ namespace esp32::cloud
         // Defense in depth: esp_http_client would silently accept plain http://.
         if (!request.url.starts_with("https://"))
         {
-            return std::unexpected(Error::NOT_SUPPORTED);
+            return std::unexpected(Error::notSupported);
         }
 
         if (worker_ == nullptr)
@@ -92,14 +92,14 @@ namespace esp32::cloud
                 &workerControl_);
             if (worker_ == nullptr)
             {
-                return std::unexpected(Error::NOT_SUPPORTED);
+                return std::unexpected(Error::notSupported);
             }
         }
 
         const MutexLock lock{mutex_};
         if (busy_)
         {
-            return std::unexpected(Error::BUSY);
+            return std::unexpected(Error::busy);
         }
 
         std::size_t urlLength = 0U;
@@ -119,7 +119,7 @@ namespace esp32::cloud
         if (!fits)
         {
             logger_.error("HTTPS request does not fit the static buffers");
-            return std::unexpected(Error::NOT_SUPPORTED);
+            return std::unexpected(Error::notSupported);
         }
         std::copy(request.body.begin(), request.body.end(), requestBody_.begin());
         requestSize_ = request.body.size();
@@ -185,7 +185,7 @@ namespace esp32::cloud
             esp_http_client_set_header(client.get(), "Accept", accept_.data()) != ESP_OK ||
             esp_http_client_set_header(client.get(), "Authorization", authorization_.data()) != ESP_OK)
         {
-            return std::unexpected(Error::CONNECTION_FAILED);
+            return std::unexpected(Error::connectionFailed);
         }
 
         const auto requestLength = static_cast<int>(requestSize_);
@@ -199,14 +199,14 @@ namespace esp32::cloud
                 static_cast<std::int32_t>(tlsError),
                 static_cast<std::int32_t>(certificateFlags));
             return std::unexpected(
-                certificateFlags != 0 ? Error::CERTIFICATE_REJECTED : Error::CONNECTION_FAILED);
+                certificateFlags != 0 ? Error::certificateRejected : Error::connectionFailed);
         }
         if (esp_http_client_write(
                 client.get(), reinterpret_cast<char const *>(requestBody_.data()), requestLength) !=
                 requestLength ||
             esp_http_client_fetch_headers(client.get()) < 0)
         {
-            return std::unexpected(Error::TIMEOUT);
+            return std::unexpected(Error::timeout);
         }
 
         // A completely filled buffer is treated as an oversized body.
@@ -219,7 +219,7 @@ namespace esp32::cloud
                 static_cast<int>(responseBody_.size() - received));
             if (count < 0)
             {
-                return std::unexpected(Error::TIMEOUT);
+                return std::unexpected(Error::timeout);
             }
             if (count == 0)
             {
@@ -230,7 +230,7 @@ namespace esp32::cloud
         if (received == responseBody_.size() || !esp_http_client_is_complete_data_received(client.get()))
         {
             logger_.warn("HTTPS response oversized or incomplete");
-            return std::unexpected(Error::CONNECTION_FAILED);
+            return std::unexpected(Error::connectionFailed);
         }
 
         // Media type parameters such as "; charset=utf-8" are irrelevant for codec selection.

@@ -1,20 +1,24 @@
-message(STATUS "ESP component: ${COMPONENT_NAME}")
-set(SOURCE
-    ./src/main.cc
-)
-
+# Composition root of the master node: the only place that knows concrete platform types.
 idf_component_register(
-  SRCS ${SOURCE}
-  REQUIRES freertos
-           esp_timer
-           display
+  SRCS src/main.cc src/QpHooks.cc
+  PRIV_INCLUDE_DIRS include
+  REQUIRES ble_provisioning
            configuration
-           observability
-           ble_provisioning
-           wifi_station
+           device
+           display
+           esp_timer
+           freertos
            https_client
-           secure_entropy)
-
-add_dependencies(${COMPONENT_LIB} composite_root::app composite_root::system_orchestrator actors::system_ao qpcpp)
-target_link_libraries(${COMPONENT_LIB} PRIVATE composite_root::app composite_root::system_orchestrator
-                                               actors::system_ao qpcpp)
+           input
+           observability
+           secure_entropy
+           simulated_provisioning
+           wifi_station)
+target_link_libraries(
+  ${COMPONENT_LIB} PRIVATE cloud::configuration_sync composite_root::app composite_root::system_orchestrator
+                           observability::logs qpcpp)
+if(CESSPOOL_ACTOR_WATCHDOG)
+  target_sources(${COMPONENT_LIB} PRIVATE src/ActorWatchdog.cc)
+endif()
+# Only the QP/C++ library, linked later, refers to QpHooks.cc: without this the linker skips it.
+target_link_options(${COMPONENT_LIB} INTERFACE "SHELL:-u Q_onAssert")

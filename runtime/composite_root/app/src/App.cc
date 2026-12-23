@@ -1,8 +1,9 @@
 #include <runtime/composite_root/app/App.hh>
 
 #include <cstdint>
-#include <qpcpp.hpp>
 #include <utility>
+
+#include <qpcpp.hpp>
 
 namespace runtime::composite_root
 {
@@ -17,7 +18,7 @@ namespace runtime::composite_root
     {
     }
 
-    void App::run()
+    void App::run(StartSupervision startSupervision)
     {
         QP::QF::init();
         QP::QF::psInit(subscrSto_.data(), static_cast<::enum_t>(subscrSto_.size()));
@@ -41,6 +42,12 @@ namespace runtime::composite_root
                 static_cast<std::uint32_t>(std::to_underlying(result.error())));
         }
 
+        // An input failure is not fatal: all actors have already started.
+        const bool actorsStarted = result || result.error() == SystemOrchestratorErrorStatus::inputStartFailed;
+        if (actorsStarted && startSupervision != nullptr)
+        {
+            orchestrator_.startProgress(startSupervision());
+        }
         QP::QF::run();
     }
 } // namespace runtime::composite_root

@@ -12,9 +12,9 @@ namespace cloud::interface
 {
     enum class CodecError : std::uint8_t
     {
-        BUFFER_TOO_SMALL,
-        UNSUPPORTED_FORMAT,
-        MALFORMED
+        bufferTooSmall,
+        unsupportedFormat,
+        malformed
     };
 
     // Stateless and thread-safe: responses are decoded on the network task.

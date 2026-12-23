@@ -7,13 +7,11 @@ namespace runtime::actors
     enum Signals : QP::QSignal
     {
         DISPLAY_SHOW_FIRST_CONFIGURATION_SIG = QP::Q_USER_SIG,
-        DISPLAY_SHOW_MENU_SIG,
-        DISPLAY_INPUT_POLL_SIG,
+        DISPLAY_INPUT_SIG,
 
         CONFIG_LOAD_REQ_SIG,
         CONFIGURATION_MISSING_SIG,
         PROVISIONING_DONE_SIG,
-        PROVISIONING_FAILED_SIG,
         PROVISIONING_CANCELLED_SIG,
         PROVISIONING_RECONFIGURE_SIG,
         CONFIG_CHANGED_SIG,
@@ -61,6 +59,8 @@ namespace runtime::actors
         CLOUD_REQUEST_FAILED_SIG,
         CLOUD_REQUEST_TIMEOUT_SIG,
         CLOUD_POLL_TIMEOUT_SIG,
+        CLOUD_LOGS_ACCEPTED_SIG,
+        RND_FLAGS_TICK_SIG,
 
         SCREENSAVER_TIMEOUT_SIG,
         DISPLAY_SHOW_ERROR_SIG,
@@ -68,6 +68,9 @@ namespace runtime::actors
         DISPLAY_DEVICE_CLAIM_SIG,
         DISPLAY_DEVICE_CLAIMED_SIG,
 
+        ACTOR_PROGRESS_SIG,
+        LEVEL_POLL_SIG,
+        LEVEL_READING_SIG,
         MAX_SIG
     };
-}
+} // namespace runtime::actors

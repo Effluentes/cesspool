@@ -1,12 +1,12 @@
 #include <esp32/security/SecureEntropy.hh>
 
-#include <bootloader_random.h>
-#include <esp_random.h>
-#include <psa/crypto.h>
-
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
+
+#include <bootloader_random.h>
+#include <esp_random.h>
+#include <psa/crypto.h>
 
 namespace esp32::security
 {

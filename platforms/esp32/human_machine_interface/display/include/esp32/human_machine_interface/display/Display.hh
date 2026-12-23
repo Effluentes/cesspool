@@ -6,7 +6,6 @@ namespace esp32::human_machine_interface
 {
     using ::human_machine_interface::interface::DisplayContent;
     using ::human_machine_interface::interface::DisplayError;
-    using ::human_machine_interface::interface::DisplayInput;
     using ::human_machine_interface::interface::DisplayScreen;
 
     class Display final : public ::human_machine_interface::interface::Display
@@ -26,7 +25,6 @@ namespace esp32::human_machine_interface
             DisplayScreen screen,
             DisplayContent const &content,
             std::uint8_t selectedItem = 0U) override;
-        [[nodiscard]] DisplayInput readInput() override;
 
     private:
         void showCenteredMessageScreen(DisplayContent const &content);

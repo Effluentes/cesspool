@@ -40,7 +40,7 @@ namespace esp32::cloud
         static constexpr std::size_t WORKER_STACK_SIZE = 9216U; // TLS handshake
         static constexpr std::size_t MAX_URL_LENGTH = 255U;
         static constexpr std::size_t MAX_AUTHORIZATION_LENGTH = 127U;
-        static constexpr std::size_t MAX_REQUEST_SIZE = 256U;
+        static constexpr std::size_t MAX_REQUEST_SIZE = 2048U; // One batch of logs
         static constexpr std::size_t MAX_RESPONSE_SIZE = 1024U;
         static constexpr std::size_t MAX_CONTENT_TYPE_LENGTH = 64U;
         static constexpr std::size_t MAX_ACCEPT_LENGTH = 192U;

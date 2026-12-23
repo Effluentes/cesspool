@@ -7,6 +7,7 @@
 #include <connectivity/wifi/interface/WiFi.hh>
 
 #include <cstdint>
+
 #include <qpcpp.hpp>
 
 namespace runtime::actors
@@ -42,13 +43,13 @@ namespace runtime::actors
     struct WifiLinkLostEvt final : QP::QEvt
     {
         connectivity::interface::WiFiDisconnectReason reason{
-            connectivity::interface::WiFiDisconnectReason::UNSPECIFIED};
+            connectivity::interface::WiFiDisconnectReason::unspecified};
     };
 
     struct WifiVerificationEvt final : QP::QEvt
     {
         connectivity::interface::WiFiDisconnectReason reason{
-            connectivity::interface::WiFiDisconnectReason::UNSPECIFIED};
+            connectivity::interface::WiFiDisconnectReason::unspecified};
         std::uint8_t token{0U};
         bool succeeded{false};
     };
@@ -70,7 +71,7 @@ namespace runtime::actors
             connectivity::provisioning::ProvisioningPhase::unavailable};
         connectivity::provisioning::ProvisioningError error{
             connectivity::provisioning::ProvisioningError::none};
-        configuration::FixedString<connectivity::provisioning::PairingPasskey::DIGITS> passkey{};
+        foundation::FixedString<connectivity::provisioning::PairingPasskey::DIGITS> passkey{};
     };
 
     struct CloudResponseEvt final : QP::QEvt

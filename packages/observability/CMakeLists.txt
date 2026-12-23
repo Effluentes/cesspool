@@ -1,2 +1,1 @@
-add_package()
-add_module(logs)
+add_subdirectory(logs)

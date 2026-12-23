@@ -1,14 +1,16 @@
-#include "runtime/composite_root/system_orchestrator/SystemOrchestrator.hh"
+#include <runtime/composite_root/system_orchestrator/SystemOrchestrator.hh>
 
 namespace runtime::composite_root
 {
     SystemOrchestrator::SystemOrchestrator(
         configuration::interface::ConfigurationStore &configurationStore,
         human_machine_interface::interface::Display &display,
-        actors::common::interface::SystemRestart &systemRestart,
+        human_machine_interface::interface::InputDevice &input,
+        device::interface::SystemRestart &systemRestart,
         ConnectivityPorts const &connectivity,
         observability::logs::LogEmitter logEmitter)
         : display_(display),
+          input_(input),
           wifiAO_(connectivity.wifi, connectivity.entropy, logEmitter),
           provisioningAO_(
               wifiAO_.ao, connectivity.provisioningTransport, connectivity.entropy, logEmitter),
@@ -18,7 +20,8 @@ namespace runtime::composite_root
               connectivity.entropy,
               connectivity.deviceId,
               connectivity.defaultServerUrl,
-              logEmitter),
+              logEmitter,
+              connectivity.logSource),
           systemAO_(
               provisioningAO_.ao,
               wifiAO_.ao,
@@ -26,7 +29,7 @@ namespace runtime::composite_root
               systemRestart,
               connectivity.entropy,
               logEmitter),
-          displayAO_(display, logEmitter)
+          displayAO_(display, input, logEmitter)
     {
     }
 
@@ -34,7 +37,7 @@ namespace runtime::composite_root
     {
         if (!display_.init().has_value())
         {
-            return std::unexpected(SystemOrchestratorErrorStatus::DisplayStartFailed);
+            return std::unexpected(SystemOrchestratorErrorStatus::displayStartFailed);
         }
 
         // SystemAO starts last: it drives the others as soon as it runs.
@@ -44,6 +47,21 @@ namespace runtime::composite_root
         provisioningAO_.start();
         systemAO_.start();
 
+        // Last, because events may arrive at once. The device works without its buttons, so a
+        // failure is only reported.
+        if (!input_.start().has_value())
+        {
+            return std::unexpected(SystemOrchestratorErrorStatus::inputStartFailed);
+        }
         return {};
+    }
+
+    void SystemOrchestrator::startProgress(ProgressCallbacks const &callbacks) noexcept
+    {
+        displayAO_.ao.startProgress(callbacks.display);
+        cloudSyncAO_.ao.startProgress(callbacks.cloudSync);
+        wifiAO_.ao.startProgress(callbacks.wifi);
+        provisioningAO_.ao.startProgress(callbacks.provisioning);
+        systemAO_.ao.startProgress(callbacks.system);
     }
 } // namespace runtime::composite_root

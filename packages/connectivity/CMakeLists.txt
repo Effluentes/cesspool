@@ -1,3 +1,3 @@
-add_package()
-add_module(wifi)
-add_module(provisioning)
+add_subdirectory(backoff)
+add_subdirectory(provisioning)
+add_subdirectory(wifi)

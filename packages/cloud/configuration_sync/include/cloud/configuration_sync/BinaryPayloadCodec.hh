@@ -1,7 +1,7 @@
 #pragma once
 
 #include <cloud/configuration_sync/interface/PayloadCodec.hh>
-#include <configuration/configuration/ConfigurationCodec.hh>
+#include <foundation/core/Crc32.hh>
 
 #include <algorithm>
 #include <array>
@@ -18,16 +18,20 @@ namespace cloud
     // Little-endian frame: 'C' 'S', version, message type, payload, CRC-32 of all prior bytes.
     // Request payload:  knownRevision u32, deviceIdLength u8, deviceId.
     // Response payload: kind u8, revision u32, pollSeconds u16, language u8,
-    //                   screensaverScreen u8, homeScreen u8, claimCodeLength u8, claimCode.
+    //                   screensaverScreen u8, homeScreen u8, claimCodeLength u8, claimCode,
+    //                   flagCount u8, then per flag: id u8, value u8, remainingSeconds u16.
     class BinaryPayloadCodec final : public interface::PayloadCodec
     {
     public:
         using CodecError = interface::CodecError;
 
-        static constexpr std::string_view CONTENT_TYPE = "application/vnd.cesspool.config.v1";
-        static constexpr std::uint8_t VERSION = 1U;
+        static constexpr std::string_view CONTENT_TYPE = "application/vnd.cesspool.config.v2";
+        static constexpr std::uint8_t VERSION = 2U;
         static constexpr std::size_t MAX_REQUEST_SIZE = 4U + 4U + 1U + MAX_DEVICE_ID_LENGTH + 4U;
-        static constexpr std::size_t MAX_RESPONSE_SIZE = 4U + 11U + MAX_CLAIM_CODE_LENGTH + 4U;
+        static constexpr std::size_t FLAG_SIZE = 4U;
+        static constexpr std::size_t MAX_RESPONSE_SIZE =
+            4U + 11U + MAX_CLAIM_CODE_LENGTH + 1U +
+            (configuration::rnd::FlagOverrides::CAPACITY * FLAG_SIZE) + 4U;
 
         [[nodiscard]] std::string_view requestContentType() const noexcept override
         {
@@ -59,7 +63,7 @@ namespace cloud
         {
             if (contentType != CONTENT_TYPE)
             {
-                return std::unexpected(CodecError::UNSUPPORTED_FORMAT);
+                return std::unexpected(CodecError::unsupportedFormat);
             }
 
             Reader reader{body, MessageType::response};
@@ -67,29 +71,38 @@ namespace cloud
             const auto kind = reader.take<std::uint8_t>();
             response.revision = reader.take<std::uint32_t>();
             response.pollSeconds = reader.take<std::uint16_t>();
-            response.settings.language = static_cast<configuration::Language>(reader.take<std::uint8_t>());
-            response.settings.screensaverScreen =
+            response.preferences.language = static_cast<configuration::Language>(reader.take<std::uint8_t>());
+            response.preferences.screensaverScreen =
                 static_cast<configuration::ScreensaverScreen>(reader.take<std::uint8_t>());
-            response.settings.homeScreen =
+            response.preferences.homeScreen =
                 static_cast<configuration::HomeScreen>(reader.take<std::uint8_t>());
             reader.take(response.claimCode);
-
-            if (!reader.complete() || kind > std::to_underlying(ResponseKind::notModified) ||
-                !configuration::isValid(response.settings.language) ||
-                !configuration::isValid(response.settings.screensaverScreen) ||
-                !configuration::isValid(response.settings.homeScreen))
+            // Meaning is checked later by FlagStore: a newer server may know more flags.
+            bool flagsFit = true;
+            for (auto count = reader.take<std::uint8_t>(); count > 0U && flagsFit; --count)
             {
-                return std::unexpected(CodecError::MALFORMED);
+                const auto id = reader.take<std::uint8_t>();
+                const auto value = reader.take<std::uint8_t>();
+                const auto remainingSeconds = reader.take<std::uint16_t>();
+                flagsFit = response.flags.add({.id = id, .value = value, .remainingSeconds = remainingSeconds});
+            }
+
+            if (!reader.complete() || !flagsFit || kind > std::to_underlying(ResponseKind::notModified) ||
+                !configuration::isValid(response.preferences.language) ||
+                !configuration::isValid(response.preferences.screensaverScreen) ||
+                !configuration::isValid(response.preferences.homeScreen))
+            {
+                return std::unexpected(CodecError::malformed);
             }
             response.kind = static_cast<ResponseKind>(kind);
             if (response.kind == ResponseKind::awaitingClaim && response.claimCode.empty())
             {
-                return std::unexpected(CodecError::MALFORMED);
+                return std::unexpected(CodecError::malformed);
             }
             return response;
         }
 
-        // Server half of the protocol, used by the sandbox and as the backend reference.
+        // Server half of the protocol, used by component tests and as the backend reference.
         [[nodiscard]] static std::expected<ConfigurationRequest, CodecError> decodeRequest(
             std::span<std::byte const> body) noexcept
         {
@@ -99,7 +112,7 @@ namespace cloud
             reader.take(request.deviceId);
             if (!reader.complete() || request.deviceId.empty())
             {
-                return std::unexpected(CodecError::MALFORMED);
+                return std::unexpected(CodecError::malformed);
             }
             return request;
         }
@@ -111,10 +124,17 @@ namespace cloud
             writer.put(std::to_underlying(response.kind));
             writer.put(response.revision);
             writer.put(response.pollSeconds);
-            writer.put(std::to_underlying(response.settings.language));
-            writer.put(std::to_underlying(response.settings.screensaverScreen));
-            writer.put(std::to_underlying(response.settings.homeScreen));
+            writer.put(std::to_underlying(response.preferences.language));
+            writer.put(std::to_underlying(response.preferences.screensaverScreen));
+            writer.put(std::to_underlying(response.preferences.homeScreen));
             writer.put(response.claimCode.view());
+            writer.put(static_cast<std::uint8_t>(response.flags.items().size()));
+            for (auto const &flag : response.flags.items())
+            {
+                writer.put(flag.id);
+                writer.put(flag.value);
+                writer.put(flag.remainingSeconds);
+            }
             return writer.finish();
         }
 
@@ -168,11 +188,11 @@ namespace cloud
             {
                 if (!overflow_)
                 {
-                    put(configuration::codec::computeCrc32(output_.first(position_)));
+                    put(foundation::crc32(output_.first(position_)));
                 }
                 if (overflow_)
                 {
-                    return std::unexpected(CodecError::BUFFER_TOO_SMALL);
+                    return std::unexpected(CodecError::bufferTooSmall);
                 }
                 return position_;
             }
@@ -211,7 +231,7 @@ namespace cloud
                 remaining_ = frame.last(CRC_SIZE);
                 valid_ = true;
                 const auto expectedCrc = take<std::uint32_t>();
-                valid_ = expectedCrc == configuration::codec::computeCrc32(content);
+                valid_ = expectedCrc == foundation::crc32(content);
                 remaining_ = content.subspan(HEADER_SIZE);
             }
 
@@ -240,7 +260,7 @@ namespace cloud
             }
 
             template <std::size_t Capacity>
-            void take(configuration::FixedString<Capacity> &output) noexcept
+            void take(foundation::FixedString<Capacity> &output) noexcept
             {
                 const auto length = std::size_t{take<std::uint8_t>()};
                 if (!valid_ || length > Capacity || length > remaining_.size())

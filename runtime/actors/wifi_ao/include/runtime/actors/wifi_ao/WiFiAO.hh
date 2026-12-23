@@ -1,13 +1,16 @@
 #pragma once
 
-#include <connectivity/provisioning/interface/EntropySource.hh>
+#include <connectivity/backoff/ExponentialBackoff.hh>
 #include <connectivity/wifi/interface/WiFi.hh>
 #include <observability/logs/Logger.hh>
 #include <observability/logs/Scopes.hh>
 #include <runtime/actors/common/Events.hh>
-#include <runtime/actors/common/ExponentialBackoff.hh>
+#include <runtime/actors/common/ProgressSignal.hh>
+#include <runtime/actors/common/Signals.hh>
+#include <security/entropy/interface/EntropySource.hh>
 
 #include <cstdint>
+
 #include <qpcpp.hpp>
 
 namespace runtime::actors
@@ -19,7 +22,7 @@ namespace runtime::actors
     public:
         WiFiAO(
             connectivity::interface::WiFi &wifi,
-            connectivity::interface::EntropySource &entropy,
+            security::interface::EntropySource &entropy,
             observability::logs::LogEmitter logEmitter = {}) noexcept;
 
         WiFiAO(WiFiAO const &) = delete;
@@ -29,6 +32,8 @@ namespace runtime::actors
 
         void onIpAcquired() noexcept override;
         void onDisconnected(connectivity::interface::WiFiDisconnectReason reason) noexcept override;
+
+        void startProgress(ProgressSignal::Callback callback) noexcept { progress_.start(callback); }
 
     private:
         Q_STATE_DECL(initial);
@@ -47,11 +52,12 @@ namespace runtime::actors
             bool succeeded, connectivity::interface::WiFiDisconnectReason reason) noexcept;
 
         connectivity::interface::WiFi &wifi_;
-        connectivity::interface::EntropySource &entropy_;
+        security::interface::EntropySource &entropy_;
         observability::logs::Logger logger_;
         QP::QTimeEvt connectTimer_;
         QP::QTimeEvt backoffTimer_;
-        ExponentialBackoff backoffPolicy_;
+        ProgressSignal progress_{*this};
+        connectivity::ExponentialBackoff backoffPolicy_;
         configuration::WifiConfiguration credentials_{};
         WifiConnectMode mode_{WifiConnectMode::persistent};
         std::uint8_t token_{0U};

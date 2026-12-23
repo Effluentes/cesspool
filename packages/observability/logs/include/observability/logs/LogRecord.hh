@@ -1,15 +1,16 @@
 #pragma once
 
+#include <observability/logs/Format.hh>
+#include <observability/logs/Severity.hh>
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <sys/types.h>
 #include <cstdio>
 #include <span>
 #include <type_traits>
 
-#include "observability/logs/Format.hh"
-#include "observability/logs/Severity.hh"
+#include <sys/types.h>
 
 namespace observability::logs
 {
@@ -17,13 +18,13 @@ namespace observability::logs
     {
         enum class Type : std::uint8_t
         {
-            None,
-            I32,
-            U32,
-            F32
+            none,
+            i32,
+            u32,
+            f32
         };
 
-        Type type{Type::None};
+        Type type{Type::none};
         union Value
         {
             std::int32_t i;
@@ -38,17 +39,17 @@ namespace observability::logs
         LogArg arg{};
         if constexpr (std::is_floating_point_v<T>)
         {
-            arg.type = LogArg::Type::F32;
+            arg.type = LogArg::Type::f32;
             arg.v.f = static_cast<float>(value);
         }
         else if constexpr (std::is_signed_v<T>)
         {
-            arg.type = LogArg::Type::I32;
+            arg.type = LogArg::Type::i32;
             arg.v.i = static_cast<std::int32_t>(value);
         }
         else
         {
-            arg.type = LogArg::Type::U32; // includes bool
+            arg.type = LogArg::Type::u32; // includes bool
             arg.v.u = static_cast<std::uint32_t>(value);
         }
         return arg;
@@ -71,7 +72,7 @@ namespace observability::logs
         const char *format{nullptr};
         const char *scopeName{nullptr};
         std::uint32_t token{};
-        Severity severity{Severity::Info};
+        Severity severity{Severity::info};
         std::uint8_t moduleId{};
         std::uint8_t argCount{};
         std::uint8_t reserved{};
@@ -113,18 +114,18 @@ namespace observability::logs
             int written = 0;
             switch (arg.type)
             {
-            case LogArg::Type::I32:
+            case LogArg::Type::i32:
                 written = std::snprintf(buffer.data() + outPos, remaining, "%ld", static_cast<long>(arg.v.i));
                 break;
-            case LogArg::Type::U32:
+            case LogArg::Type::u32:
                 written = std::snprintf(
                     buffer.data() + outPos, remaining, "%lu", static_cast<unsigned long>(arg.v.u));
                 break;
-            case LogArg::Type::F32:
+            case LogArg::Type::f32:
                 written = std::snprintf(
                     buffer.data() + outPos, remaining, "%.2f", static_cast<double>(arg.v.f));
                 break;
-            case LogArg::Type::None:
+            case LogArg::Type::none:
             default:
                 return;
             }

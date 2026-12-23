@@ -10,11 +10,11 @@ namespace cloud::interface
 {
     enum class HttpsError : std::uint8_t
     {
-        NOT_SUPPORTED,
-        BUSY,
-        CONNECTION_FAILED,
-        CERTIFICATE_REJECTED,
-        TIMEOUT
+        notSupported,
+        busy,
+        connectionFailed,
+        certificateRejected,
+        timeout
     };
 
     struct HttpsRequest

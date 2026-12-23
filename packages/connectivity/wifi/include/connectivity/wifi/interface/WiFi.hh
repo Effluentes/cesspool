@@ -8,21 +8,18 @@ namespace connectivity::interface
 {
     enum class WiFiError
     {
-        INVALID_CREDENTIALS,
-        NOT_STARTED,
-        ALREADY_STARTED,
-        ALREADY_CONNECTED,
-        NOT_CONNECTED,
-        OPERATION_FAILED
+        invalidCredentials,
+        notStarted,
+        operationFailed
     };
 
     enum class WiFiDisconnectReason : std::uint8_t
     {
-        AUTHENTICATION_FAILED,
-        ACCESS_POINT_NOT_FOUND,
-        CONNECTION_LOST,
-        TIMEOUT,
-        UNSPECIFIED
+        authenticationFailed,
+        accessPointNotFound,
+        connectionLost,
+        timeout,
+        unspecified
     };
 
     // Callbacks may arrive on any task; implementations must not block.

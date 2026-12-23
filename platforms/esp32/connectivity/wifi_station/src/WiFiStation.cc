@@ -1,10 +1,10 @@
 #include <esp32/connectivity/WiFiStation.hh>
 
-#include <esp_timer.h>
-#include <esp_wifi.h>
-
 #include <algorithm>
 #include <utility>
+
+#include <esp_timer.h>
+#include <esp_wifi.h>
 
 namespace esp32::connectivity
 {
@@ -41,14 +41,14 @@ namespace esp32::connectivity
             case WIFI_REASON_HANDSHAKE_TIMEOUT:
             case WIFI_REASON_AUTH_FAIL:
             case WIFI_REASON_MIC_FAILURE:
-                return WiFiDisconnectReason::AUTHENTICATION_FAILED;
+                return WiFiDisconnectReason::authenticationFailed;
             case WIFI_REASON_NO_AP_FOUND:
             case WIFI_REASON_NO_AP_FOUND_W_COMPATIBLE_SECURITY:
             case WIFI_REASON_NO_AP_FOUND_IN_AUTHMODE_THRESHOLD:
             case WIFI_REASON_NO_AP_FOUND_IN_RSSI_THRESHOLD:
-                return WiFiDisconnectReason::ACCESS_POINT_NOT_FOUND;
+                return WiFiDisconnectReason::accessPointNotFound;
             default:
-                return WiFiDisconnectReason::UNSPECIFIED;
+                return WiFiDisconnectReason::unspecified;
             }
         }
     } // namespace
@@ -128,7 +128,7 @@ namespace esp32::connectivity
         if (const auto result = initializeDriver(); result != ESP_OK)
         {
             logger_.error("Wi-Fi driver start failed (err={})", static_cast<std::int32_t>(result));
-            return std::unexpected(Error::OPERATION_FAILED);
+            return std::unexpected(Error::operationFailed);
         }
         started_ = true;
         return {};
@@ -138,12 +138,12 @@ namespace esp32::connectivity
     {
         if (!started_)
         {
-            return std::unexpected(Error::NOT_STARTED);
+            return std::unexpected(Error::notStarted);
         }
         (void)disconnect();
         if (esp_wifi_stop() != ESP_OK)
         {
-            return std::unexpected(Error::OPERATION_FAILED);
+            return std::unexpected(Error::operationFailed);
         }
         started_ = false;
         const CriticalSection guard{lock_};
@@ -156,14 +156,14 @@ namespace esp32::connectivity
     {
         if (!started_)
         {
-            return std::unexpected(Error::NOT_STARTED);
+            return std::unexpected(Error::notStarted);
         }
 
         Credentials credentials{};
         if (ssid.empty() || ssid.size() > credentials.ssid.size() ||
             password.size() > credentials.password.size())
         {
-            return std::unexpected(Error::INVALID_CREDENTIALS);
+            return std::unexpected(Error::invalidCredentials);
         }
         const auto toByte = [](char ch) noexcept { return static_cast<std::uint8_t>(ch); };
         std::ranges::transform(ssid, credentials.ssid.begin(), toByte);
@@ -205,7 +205,7 @@ namespace esp32::connectivity
         }
         if (connectNow && !connectPending())
         {
-            return std::unexpected(Error::OPERATION_FAILED);
+            return std::unexpected(Error::operationFailed);
         }
         return {};
     }
@@ -227,7 +227,7 @@ namespace esp32::connectivity
         }
         if (requestDisconnect && esp_wifi_disconnect() != ESP_OK)
         {
-            return std::unexpected(Error::OPERATION_FAILED);
+            return std::unexpected(Error::operationFailed);
         }
         return {};
     }
@@ -303,7 +303,7 @@ namespace esp32::connectivity
                 break;
             case State::connected:
                 state_ = State::idle;
-                reported = WiFiDisconnectReason::CONNECTION_LOST;
+                reported = WiFiDisconnectReason::connectionLost;
                 report = true;
                 break;
             case State::idle:
@@ -320,7 +320,7 @@ namespace esp32::connectivity
         }
         if (connectNow && !connectPending())
         {
-            reported = WiFiDisconnectReason::UNSPECIFIED;
+            reported = WiFiDisconnectReason::unspecified;
             report = true;
         }
         if (report && listener_ != nullptr)

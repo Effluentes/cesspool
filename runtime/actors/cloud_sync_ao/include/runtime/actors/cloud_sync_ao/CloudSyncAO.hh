@@ -5,14 +5,24 @@
 #include <cloud/configuration_sync/Messages.hh>
 #include <cloud/configuration_sync/interface/HttpsClient.hh>
 #include <cloud/configuration_sync/interface/PayloadCodec.hh>
-#include <connectivity/provisioning/interface/EntropySource.hh>
+#include <configuration/rnd_flags/DeviceFlags.hh>
+#include <connectivity/backoff/ExponentialBackoff.hh>
+#include <observability/logs/LogUploadQueue.hh>
 #include <observability/logs/Logger.hh>
 #include <observability/logs/Scopes.hh>
+#include <observability/logs/interface/LogSource.hh>
 #include <runtime/actors/common/Events.hh>
-#include <runtime/actors/common/ExponentialBackoff.hh>
+#include <runtime/actors/common/ProgressSignal.hh>
+#include <runtime/actors/common/Signals.hh>
+#include <security/entropy/interface/EntropySource.hh>
 
+#include <atomic>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
+#include <span>
+#include <string_view>
+
 #include <qpcpp.hpp>
 
 namespace runtime::actors
@@ -20,18 +30,21 @@ namespace runtime::actors
     // Pulls user configuration from the server while the link is up and the device is
     // configured. Without a server address or credential it stays offline.
     // Every request is authenticated on its own; no session is trusted.
-    // Settings are only proposed through CONFIG_CHANGED_SIG; a revision counts
+    // Preferences are only proposed through CONFIG_CHANGED_SIG; a revision counts
     // as applied after SystemAO confirms persistence with CONFIG_LOADED_SIG.
+    // R&D flags from the server are applied here and never stored. While log_upload is on, logs
+    // are sent between two polls.
     class CloudSyncAO final : public QP::QActive, public cloud::interface::HttpsListener
     {
     public:
         CloudSyncAO(
             cloud::interface::HttpsClient &https,
             cloud::interface::PayloadCodec const &codec,
-            connectivity::interface::EntropySource &entropy,
+            security::interface::EntropySource &entropy,
             cloud::DeviceId const &deviceId,
             configuration::ServerUrl const &defaultServerUrl,
-            observability::logs::LogEmitter logEmitter = {}) noexcept;
+            observability::logs::LogEmitter logEmitter = {},
+            observability::logs::interface::LogSource *logSource = nullptr) noexcept;
 
         CloudSyncAO(CloudSyncAO const &) = delete;
         CloudSyncAO &operator=(CloudSyncAO const &) = delete;
@@ -41,38 +54,66 @@ namespace runtime::actors
         void onResponse(cloud::interface::HttpsResponse const &response) noexcept override;
         void onFailure(cloud::interface::HttpsError error) noexcept override;
 
+        void startProgress(ProgressSignal::Callback callback) noexcept { progress_.start(callback); }
+
     private:
+        static constexpr std::size_t LOG_BATCH_SIZE = 2048U;
+
+        enum class RequestKind : std::uint8_t
+        {
+            configuration,
+            logs
+        };
+
         Q_STATE_DECL(initial);
         Q_STATE_DECL(supervising);
         Q_STATE_DECL(offline);
         Q_STATE_DECL(online);
         Q_STATE_DECL(fetching);
         Q_STATE_DECL(waiting);
+        Q_STATE_DECL(uploading);
 
         // True when the server or our identity changed, which voids everything learned so far.
         [[nodiscard]] bool selectServer(ServerSelectedEvt const &server) noexcept;
         [[nodiscard]] bool readyForSync() const noexcept;
+        [[nodiscard]] bool post(
+            RequestKind kind,
+            std::string_view url,
+            std::string_view contentType,
+            std::span<std::string_view const> accept,
+            std::span<std::byte const> body) noexcept;
         [[nodiscard]] bool sendRequest() noexcept;
+        void synchronizeFlags(configuration::rnd::FlagOverrides const &overrides) noexcept;
+        void applyFlags() noexcept;
         void applyResponse(cloud::ConfigurationResponse const &response) noexcept;
-        void confirmRevision(ConfigurationSettingsEvt const &settings) noexcept;
+        void confirmRevision(configuration::UserPreferences const &persisted) noexcept;
         void armPollTimer() noexcept;
         QP::QState retryLater() noexcept;
 
         cloud::interface::HttpsClient &https_;
         cloud::interface::PayloadCodec const &codec_;
-        connectivity::interface::EntropySource &entropy_;
+        security::interface::EntropySource &entropy_;
+        observability::logs::LogEmitter logEmitter_;
         observability::logs::Logger logger_;
         QP::QTimeEvt requestTimer_;
         QP::QTimeEvt pollTimer_;
-        ExponentialBackoff backoffPolicy_;
+        QP::QTimeEvt flagTimer_;
+        ProgressSignal progress_{*this};
+        connectivity::ExponentialBackoff backoffPolicy_;
 
         configuration::ServerUrl defaultServerUrl_;
         cloud::EndpointUrl endpoint_{};
+        cloud::EndpointUrl logsEndpoint_{};
         configuration::DeviceCredential credential_{};
         cloud::ConfigurationRequest request_{};
-        cloud::RemoteSettings pendingSettings_{};
+        configuration::UserPreferences pendingPreferences_{};
         std::uint32_t pendingRevision_{0U};
         std::chrono::milliseconds waitRemaining_{0};
+        // Read by the network task to interpret the response.
+        std::atomic<RequestKind> requestKind_{RequestKind::configuration};
+
+        configuration::rnd::DeviceFlags flags_{};
+        observability::logs::LogUploadQueue<LOG_BATCH_SIZE> logUpload_;
         bool linkUp_{false};
         bool deviceConfigured_{false};
         bool claimShown_{false};

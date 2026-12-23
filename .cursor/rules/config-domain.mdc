@@ -1,5 +1,5 @@
 ---
-description: Configuration domain, FixedString, and NVS codec rules for packages/configuration/
+description: Configuration domain and NVS codec rules for packages/configuration/
 globs: packages/configuration/**
 alwaysApply: false
 ---
@@ -8,5 +8,5 @@ alwaysApply: false
 
 - Zero heap, zero QP/C++, zero ESP-IDF dependencies; all types must stay `std::is_trivially_copyable_v` and `std::is_trivially_destructible_v`.
 - Persisted enums (`Language`, `ScreensaverScreen`, `HomeScreen`): append new values only before `count`; never reorder.
-- Keep `configuration::isValid(...)` as the single validation source of truth and `ConfigurationCodec.hh` (`constexpr` IEEE 802.3 CRC-32) as the single binary serializer.
+- Keep `configuration::isValid(...)` as the single validation source of truth and `ConfigurationCodec.hh` as the single binary serializer.
 - Bump `CONFIGURATION_SCHEMA_VERSION` on any wire layout change and verify with Catch2 round-trip/corruption tests.

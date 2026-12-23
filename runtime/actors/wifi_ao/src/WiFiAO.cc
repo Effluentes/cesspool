@@ -1,9 +1,10 @@
-#include "runtime/actors/wifi_ao/WiFiAO.hh"
+#include <runtime/actors/wifi_ao/WiFiAO.hh>
+
+#include <runtime/actors/common/EventBus.hh>
+#include <runtime/actors/common/TimeTicks.hh>
 
 #include <chrono>
 #include <utility>
-#include <runtime/actors/common/EventBus.hh>
-#include <runtime/actors/common/TimeTicks.hh>
 
 namespace runtime::actors
 {
@@ -22,7 +23,7 @@ namespace runtime::actors
 
     WiFiAO::WiFiAO(
         connectivity::interface::WiFi &wifi,
-        connectivity::interface::EntropySource &entropy,
+        security::interface::EntropySource &entropy,
         observability::logs::LogEmitter logEmitter) noexcept
         : QP::QActive(Q_STATE_CAST(&WiFiAO::initial)),
           wifi_(wifi),
@@ -37,13 +38,16 @@ namespace runtime::actors
     // Listener callbacks run on the driver task. A dropped event is recovered by connectTimer_.
     void WiFiAO::onIpAcquired() noexcept
     {
-        (void)bus::tryPost<Signals::WIFI_IP_ACQUIRED_SIG>(*this, nullptr, 0U);
+        (void)bus::tryPost<Signals::WIFI_IP_ACQUIRED_SIG>(*this, nullptr, PROGRESS_MARGIN);
     }
 
     void WiFiAO::onDisconnected(WiFiDisconnectReason reason) noexcept
     {
         (void)bus::tryPost<Signals::WIFI_LINK_LOST_SIG>(
-            *this, nullptr, 0U, [reason](WifiLinkLostEvt &evt) noexcept { evt.reason = reason; });
+            *this,
+            nullptr,
+            PROGRESS_MARGIN,
+            [reason](WifiLinkLostEvt &evt) noexcept { evt.reason = reason; });
     }
 
     void WiFiAO::acceptRequest(WifiConnectEvt const &request) noexcept
@@ -118,6 +122,12 @@ namespace runtime::actors
         case Q_INIT_SIG:
         {
             return tran(&WiFiAO::off);
+        }
+
+        case Signals::ACTOR_PROGRESS_SIG:
+        {
+            progress_.dispatch(e);
+            return Q_HANDLED();
         }
 
         case Signals::WIFI_CONNECT_REQ_SIG:
@@ -204,7 +214,7 @@ namespace runtime::actors
             {
                 // Proven credentials: keep the link alive from now on.
                 mode_ = WifiConnectMode::persistent;
-                publishVerificationResult(true, WiFiDisconnectReason::UNSPECIFIED);
+                publishVerificationResult(true, WiFiDisconnectReason::unspecified);
             }
             backoffPolicy_.reset();
             return tran(&WiFiAO::connected);
@@ -217,7 +227,7 @@ namespace runtime::actors
 
         case Signals::WIFI_CONNECT_TIMEOUT_SIG:
         {
-            return handleAttemptFailure(WiFiDisconnectReason::TIMEOUT);
+            return handleAttemptFailure(WiFiDisconnectReason::timeout);
         }
 
         default:

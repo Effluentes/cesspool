@@ -23,7 +23,7 @@ platforms/esp32/    # Concrete BSP adapters (NVS, SSD1306, PCNT/ISR Input, WiFi,
 1. **Zero Heap After Boot + Atomic CRC32 NVS (`[DONE]`):** `FixedString<32>`/`FixedString<64>`, `constexpr` `ConfigurationCodec` with IEEE 802.3 CRC32 self-test, single atomic NVS blob, retryable `initializeNvs()`.
 2. **Single Source of Truth (`SystemAO`) + Clean Presenter (`DisplayAO`) (`[DONE]`):** `operational` split into sibling `interactive` and `screensaver` states, locked `firstConfiguration`, `homeScreen_` respected on boot, `Settings → Reset` wired.
 3. **Compile-Time Safety in Modern C++23 (`[DONE]`):** `EventBus.hh` binding `Signals` to payload types, `toQpTicks(std::chrono::milliseconds)`, `ActiveObjectType` concept + `consteval arePrioritiesUnique`, two static QP pools (`smallPoolSto_` + `mediumPoolSto_`).
-4. **Event-Driven HMI Input (`[OPEN]`):** Split `DisplayPort` from `InputPort`; decode KY-040 via ESP32 PCNT / ISR (Gray-code); remove `std::unique_ptr<Impl>` and move hardware init to explicit `Display::init()`.
+4. **Event-Driven HMI Input (`[DONE]`, ADR-016):** Split `DisplayPort` from `InputPort`; decode KY-040 via ESP32 PCNT / ISR (Gray-code); remove `std::unique_ptr<Impl>` and move hardware init to explicit `Display::init()`.
 5. **Resilience & Observability (`[PARTIAL]`):** `RTC_NOINIT_ATTR` crash breadcrumbs (`[DONE]`), ESP-IDF Task Watchdog (TWDT) with AO heartbeats (`[OPEN]`), compile-time filtered `observability` logger replacing `std::printf` (`[OPEN]`).
 6. **Host-First Testing Pyramid (`[PARTIAL]`):** Catch2 v3 + CTest suite for `SystemAO`, `DisplayAO`, `FixedString`, and `ConfigurationCodec` (`[DONE]`); unify presets via `CMakePresets.json` (`host-tests` with ASan/UBSan, `esp32-master`, `esp32-slave`) (`[OPEN]`).
 

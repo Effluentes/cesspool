@@ -1,6 +1,6 @@
 #pragma once
 
-#include <connectivity/provisioning/interface/EntropySource.hh>
+#include <security/entropy/interface/EntropySource.hh>
 
 #include <array>
 #include <atomic>
@@ -12,7 +12,7 @@ namespace esp32::security
     // esp_random() is only guaranteed to be truly random while a radio is running, but
     // passkeys are needed before that. A 256-bit seed is therefore taken at boot from the
     // SAR ADC noise source, and output is SHA-256(seed, counter, esp_random()).
-    class SecureEntropy final : public ::connectivity::interface::EntropySource
+    class SecureEntropy final : public ::security::interface::EntropySource
     {
     public:
         // Must run once, before Wi-Fi, Bluetooth, ADC or I2S is used.

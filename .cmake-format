@@ -4,8 +4,12 @@
 with section("parse"):
 
   # Specify structure for custom cmake functions
-  additional_commands = { 'foo': { 'flags': ['BAR', 'BAZ'],
-             'kwargs': {'DEPENDS': '*', 'HEADERS': '*', 'SOURCES': '*'}}}
+  additional_commands = {
+      'cesspool_add_library': {'pargs': 1, 'kwargs': {'SOURCES': '*', 'PUBLIC': '*', 'PRIVATE': '*'}},
+      'cesspool_add_qpcpp': {'kwargs': {'PORT_SOURCE': 1, 'PORT_INCLUDE_DIR': 1}},
+      'cesspool_add_tests': {'pargs': 1, 'kwargs': {'LEVEL': 1, 'SOURCES': '*', 'LIBRARIES': '*'}},
+      'idf_component_register': {
+          'kwargs': {'SRCS': '*', 'INCLUDE_DIRS': '*', 'PRIV_INCLUDE_DIRS': '*', 'REQUIRES': '*', 'PRIV_REQUIRES': '*'}}}
 
   # Override configurations per-command where available
   override_spec = {}

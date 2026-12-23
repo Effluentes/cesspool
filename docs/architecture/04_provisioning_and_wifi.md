@@ -2,7 +2,7 @@
 
 > Synced: `2026-12-23`. Decisions: [ADR-009](../adr/adr_009_first_configuration_provisioning.md), [ADR-010](../adr/adr_010_cloud_configuration_sync.md), [ADR-012](../adr/adr_012_zero_trust_identity_and_user_server.md).
 
-**Status:** Actors, protocols, sandbox and ESP32 adapters are written; not tested on hardware yet. Without a server address the device runs locally only.
+**Status:** Actors, protocols, a component test and ESP32 adapters are written; not tested on hardware yet. Without a server address the device runs locally only.
 
 ## 1. End-to-End Flow
 
@@ -76,8 +76,8 @@ States: `supervising { offline, online { fetching, waiting } }`. Goes `online` w
 | Signal | Sender | Receiver | Payload |
 |---|---|---|---|
 | `CONFIG_LOAD_REQ_SIG` | `SystemAO::configLoadTimer_` | `SystemAO` | `QP::QEvt` |
-| `CONFIG_LOADED_SIG` | `SystemAO` | `DisplayAO`, `CloudSyncAO` | `ConfigurationSettingsEvt` |
-| `CONFIG_CHANGED_SIG` | `DisplayAO`, `CloudSyncAO` | `SystemAO` | `ConfigurationSettingsEvt` |
+| `CONFIG_LOADED_SIG` | `SystemAO` | `DisplayAO`, `CloudSyncAO` | `PreferencesEvt` |
+| `CONFIG_CHANGED_SIG` | `DisplayAO`, `CloudSyncAO` | `SystemAO` | `PreferencesEvt` |
 | `CONFIGURATION_MISSING_SIG`, `PROVISIONING_RECONFIGURE_SIG` | `SystemAO` | `ProvisioningAO` | `QP::QEvt` |
 | `PROVISIONING_DONE_SIG`, `PROVISIONING_CANCELLED_SIG` | `ProvisioningAO` | `SystemAO` | `QP::QEvt` |
 | `PROVISIONING_COMMAND_SIG` | transport callback | `ProvisioningAO` | `ProvisioningCommandEvt` |
@@ -103,14 +103,17 @@ Static QP event pools in `App.hh`: `32 × sizeof(QP::QEvt)` and `16 × sizeof(La
 | Component | Port | Threads |
 |---|---|---|
 | `connectivity/ble_provisioning` | `ProvisioningTransport` | worker task for stack start/stop, NimBLE host task for callbacks |
+| `connectivity/simulated_provisioning` | `ProvisioningTransport` | simulated phone on the `esp_timer` task; Wokwi builds only (ADR-013) |
 | `connectivity/wifi_station` | `WiFi` | calls from `WiFiAO`, results from the system event task |
 | `cloud/https_client` | `HttpsClient` | worker task for the blocking exchange |
+| `device` | `SystemRestart`, hardware address, crash record | caller |
+| `human_machine_interface/input` | `InputDevice` | GPIO interrupt for the encoder, listener on the `esp_timer` task |
 | `security/secure_entropy` | `EntropySource` | any task; `init()` once before radios start |
 
-## 7. Sandbox (`sandbox/first_configuration/`)
+## 7. Component Test (`cesspool/master/tests/sct/first_configuration/`)
 
-Runs the production actors on a PC against a virtual phone, access point, server and storage in deterministic virtual time.
+Runs the production `App`, `SystemOrchestrator` and all actors on a PC against a virtual phone, access point, server and storage in deterministic virtual time. Only `main.cc` and `platforms/` are replaced (ADR-014).
 
-- `run_sandbox.sh` builds and runs all tests.
-- `run_sandbox.sh wrong-password` prints the timeline of one scenario. Others: `happy-path`, `bluetooth-drop`, `server-outage`, `corrupted-response`.
+- `idf.py host_tests` runs it together with the other host tests; `cmake --build build/host-tests --target check_sct` runs only this level.
+- `./build/host-tests/bin/first_configuration_scenarios wrong-password` prints the timeline of one scenario. Others: `happy-path`, `bluetooth-drop`, `server-outage`, `corrupted-response`. Build it with `cmake --build build/host-tests --target first_configuration_scenarios`.
 - QP keeps process-wide state: one `World` per process.

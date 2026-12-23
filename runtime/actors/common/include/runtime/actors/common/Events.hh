@@ -1,33 +1,44 @@
 #pragma once
 
+#include <monitoring/level/Level.hh>
+#include <runtime/actors/common/ConnectivityEvts.hh>
+#include <runtime/actors/common/InputEvt.hh>
+#include <runtime/actors/common/PreferencesEvt.hh>
+
 #include <cstdint>
 #include <type_traits>
+
 #include <qpcpp.hpp>
-#include <runtime/actors/common/ConfigurationSettingsEvt.hh>
-#include <runtime/actors/common/ConnectivityEvts.hh>
 
 namespace runtime::actors
 {
     enum class FaultSeverity : std::uint8_t
     {
-        Warning,
-        Critical
+        warning,
+        critical
     };
 
     enum class FaultCode : std::uint32_t
     {
-        Unknown = 0U,
-        ProvisioningInvalidConfiguration = 0x1001U,
-        ProvisioningAborted = 0x1002U,
-        ConfigurationStorageFailure = 0x1003U
+        unknown = 0U,
+        provisioningInvalidConfiguration = 0x1001U,
+        provisioningAborted = 0x1002U,
+        configurationStorageFailure = 0x1003U
     };
 
     struct FaultRaisedEvt final : public QP::QEvt
     {
-        FaultCode faultCode{FaultCode::Unknown};
-        FaultSeverity severity{FaultSeverity::Warning};
+        FaultCode faultCode{FaultCode::unknown};
+        FaultSeverity severity{FaultSeverity::warning};
         bool recoverable{false};
     };
+
+    struct LevelReadingEvt final : public QP::QEvt
+    {
+        monitoring::level::Reading reading{};
+        std::chrono::microseconds received{};
+    };
+    static_assert(std::is_trivially_destructible_v<LevelReadingEvt>);
 
     // Union determining the maximum block size for the QP medium event pool (QF::poolInit).
     // Every member must be trivially destructible (POD-compatible for QP pool recycling).
@@ -35,7 +46,7 @@ namespace runtime::actors
     {
         QP::QEvt base;
         FaultRaisedEvt faultRaised;
-        ConfigurationSettingsEvt configurationSettings;
+        PreferencesEvt preferences;
         WifiConnectEvt wifiConnect;
         ProvisionedNetworkEvt provisionedNetwork;
         ServerSelectedEvt serverSelected;
@@ -46,6 +57,8 @@ namespace runtime::actors
         ProvisioningViewEvt provisioningView;
         CloudResponseEvt cloudResponse;
         DeviceClaimEvt deviceClaim;
+        InputEvt input;
+        LevelReadingEvt levelReading;
 
         LargestEvt() noexcept {}
         ~LargestEvt() noexcept = default;
@@ -55,8 +68,10 @@ namespace runtime::actors
         std::is_trivially_destructible_v<FaultRaisedEvt>,
         "FaultRaisedEvt must be trivially destructible for QP event pool");
     static_assert(
-        std::is_trivially_destructible_v<ConfigurationSettingsEvt>,
-        "ConfigurationSettingsEvt must be trivially destructible for QP event pool");
+        std::is_trivially_destructible_v<InputEvt>, "InputEvt must be trivially destructible for QP event pool");
+    static_assert(
+        std::is_trivially_destructible_v<PreferencesEvt>,
+        "PreferencesEvt must be trivially destructible for QP event pool");
     static_assert(
         std::is_trivially_destructible_v<WifiConnectEvt> &&
             std::is_trivially_destructible_v<ProvisionedNetworkEvt> &&

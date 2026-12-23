@@ -1,11 +1,11 @@
 #pragma once
 
+#include <observability/logs/Emitter.hh>
+
 #include <cstddef>
 #include <cstdint>
 #include <type_traits>
 #include <utility>
-
-#include "observability/logs/Emitter.hh"
 
 // Compile-time severity floor (e.g., Release build: -DOBS_MIN_SEVERITY=9 for Info+).
 #ifndef OBS_MIN_SEVERITY
@@ -28,16 +28,17 @@ namespace observability::logs
         constexpr Logger(
             ModuleScope scope,
             LogEmitter emitter = {},
-            Severity runtimeMin = Severity::Info) noexcept
+            Severity runtimeMin = Severity::info) noexcept
             : scope_{scope},
               emitter_{emitter},
               min_{runtimeMin}
         {
         }
 
-        [[nodiscard]] constexpr bool enabled(Severity severity) const noexcept
+        // A level shared through the emitter takes precedence over the logger's own level.
+        [[nodiscard]] bool enabled(Severity severity) const noexcept
         {
-            return std::to_underlying(severity) >= std::to_underlying(min_);
+            return std::to_underlying(severity) >= std::to_underlying(emitter_.minSeverity().value_or(min_));
         }
 
         void setMinSeverity(Severity severity) noexcept
@@ -81,37 +82,37 @@ namespace observability::logs
         template <typename... Args>
         void trace(std::type_identity_t<Fmt<Args...>> fmt, Args... args) const noexcept
         {
-            log<Severity::Trace, Args...>(fmt, args...);
+            log<Severity::trace, Args...>(fmt, args...);
         }
 
         template <typename... Args>
         void debug(std::type_identity_t<Fmt<Args...>> fmt, Args... args) const noexcept
         {
-            log<Severity::Debug, Args...>(fmt, args...);
+            log<Severity::debug, Args...>(fmt, args...);
         }
 
         template <typename... Args>
         void info(std::type_identity_t<Fmt<Args...>> fmt, Args... args) const noexcept
         {
-            log<Severity::Info, Args...>(fmt, args...);
+            log<Severity::info, Args...>(fmt, args...);
         }
 
         template <typename... Args>
         void warn(std::type_identity_t<Fmt<Args...>> fmt, Args... args) const noexcept
         {
-            log<Severity::Warn, Args...>(fmt, args...);
+            log<Severity::warn, Args...>(fmt, args...);
         }
 
         template <typename... Args>
         void error(std::type_identity_t<Fmt<Args...>> fmt, Args... args) const noexcept
         {
-            log<Severity::Error, Args...>(fmt, args...);
+            log<Severity::error, Args...>(fmt, args...);
         }
 
         template <typename... Args>
         void fatal(std::type_identity_t<Fmt<Args...>> fmt, Args... args) const noexcept
         {
-            log<Severity::Fatal, Args...>(fmt, args...);
+            log<Severity::fatal, Args...>(fmt, args...);
         }
 
     private:

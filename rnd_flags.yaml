@@ -1,0 +1,38 @@
+# R&D flags: switches that can be changed on a running device, without new firmware.
+# This file is the only definition. The build generates C++ from it, and the server must use the
+# same file. The device never reads YAML; it receives flag IDs and numeric values.
+#
+# Rules:
+#   - An ID or a numeric value must never change its meaning or be reused after removal.
+#   - Unknown flags and values that are not listed here are ignored by the device.
+#   - Nothing that weakens security may become a flag (pairing, TLS, authentication).
+#   - Build variants such as the simulator belong in Kconfig, not here.
+
+# Named values and the numbers used on the wire. "bool" is built in.
+types:
+  log_level: # OpenTelemetry severity numbers
+    trace: 1
+    debug: 5
+    info: 9
+    warn: 13
+    error: 17
+
+# id:            1-255, unique
+# type:          bool or a name from "types"
+# default:       value used without an override
+# expires_after: the device drops the override after this time, for example 30m or 1h (at most
+#                18h); "never" is allowed for features that are meant to stay on
+flags:
+  log_level:
+    id: 1
+    type: log_level
+    default: info
+    expires_after: 1h
+    description: Lowest severity that is logged.
+
+  log_upload:
+    id: 2
+    type: bool
+    default: false
+    expires_after: 1h
+    description: Sends device logs to the configured server.

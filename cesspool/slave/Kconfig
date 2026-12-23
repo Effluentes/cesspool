@@ -1,0 +1,12 @@
+menu "Cesspool bench slave"
+
+    config CESSPOOL_SLAVE_ULTRASONIC
+        bool "Measure with a wired HC-SR04 instead of demo levels"
+        default n
+        help
+            For a dry bench only. TRIG uses GPIO25, ECHO uses GPIO34 through a
+            voltage divider. Never connect a 5 V ECHO directly to the ESP32.
+            See docs/lab/wiring.md for wiring and the 2100 mm empty reference.
+            Missing or out-of-range echoes produce no reply.
+
+endmenu

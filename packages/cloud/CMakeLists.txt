@@ -1,2 +1,1 @@
-add_package()
-add_module(configuration_sync)
+add_subdirectory(configuration_sync)

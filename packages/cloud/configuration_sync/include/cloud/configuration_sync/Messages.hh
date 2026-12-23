@@ -1,6 +1,7 @@
 #pragma once
 
 #include <configuration/configuration/Configuration.hh>
+#include <configuration/rnd_flags/FlagOverrides.hh>
 
 #include <cstddef>
 #include <cstdint>
@@ -11,8 +12,8 @@ namespace cloud
     inline constexpr std::size_t MAX_DEVICE_ID_LENGTH = 32U;
     inline constexpr std::size_t MAX_CLAIM_CODE_LENGTH = 8U;
 
-    using DeviceId = configuration::FixedString<MAX_DEVICE_ID_LENGTH>;
-    using ClaimCode = configuration::FixedString<MAX_CLAIM_CODE_LENGTH>;
+    using DeviceId = foundation::FixedString<MAX_DEVICE_ID_LENGTH>;
+    using ClaimCode = foundation::FixedString<MAX_CLAIM_CODE_LENGTH>;
 
     struct ConfigurationRequest
     {
@@ -30,22 +31,15 @@ namespace cloud
         notModified
     };
 
-    struct RemoteSettings
-    {
-        configuration::Language language{configuration::Language::english};
-        configuration::ScreensaverScreen screensaverScreen{configuration::ScreensaverScreen::disabled};
-        configuration::HomeScreen homeScreen{configuration::HomeScreen::tank_level};
-
-        [[nodiscard]] constexpr bool operator==(RemoteSettings const &) const noexcept = default;
-    };
-
     struct ConfigurationResponse
     {
         ResponseKind kind{ResponseKind::notModified};
         std::uint32_t revision{0U};
         std::uint16_t pollSeconds{60U};
-        RemoteSettings settings{};
+        configuration::UserPreferences preferences{};
         ClaimCode claimCode{};
+        // Complete list, sent with every response; see rnd_flags.yaml.
+        configuration::rnd::FlagOverrides flags{};
     };
 
     static_assert(std::is_trivially_copyable_v<ConfigurationRequest>);

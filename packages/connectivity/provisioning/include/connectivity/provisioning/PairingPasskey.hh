@@ -1,7 +1,7 @@
 #pragma once
 
-#include <configuration/configuration/FixedString.hh>
-#include <connectivity/provisioning/interface/EntropySource.hh>
+#include <foundation/core/FixedString.hh>
+#include <security/entropy/interface/EntropySource.hh>
 
 #include <array>
 #include <cstddef>
@@ -20,7 +20,7 @@ namespace connectivity::provisioning
 
         constexpr PairingPasskey() noexcept = default;
 
-        [[nodiscard]] static PairingPasskey generate(interface::EntropySource &entropy) noexcept
+        [[nodiscard]] static PairingPasskey generate(security::interface::EntropySource &entropy) noexcept
         {
             // Reject the incomplete top range so every code is equally likely.
             constexpr std::uint32_t UNBIASED_LIMIT = (0xFFFFFFFFU / RANGE) * RANGE;
@@ -37,7 +37,7 @@ namespace connectivity::provisioning
             return value_;
         }
 
-        [[nodiscard]] constexpr configuration::FixedString<DIGITS> text() const noexcept
+        [[nodiscard]] constexpr foundation::FixedString<DIGITS> text() const noexcept
         {
             std::array<char, DIGITS> digits{};
             auto remaining = value_;
@@ -46,7 +46,7 @@ namespace connectivity::provisioning
                 digit = static_cast<char>('0' + static_cast<int>(remaining % 10U));
                 remaining /= 10U;
             }
-            configuration::FixedString<DIGITS> result{};
+            foundation::FixedString<DIGITS> result{};
             (void)result.assign(std::string_view{digits.data(), digits.size()});
             return result;
         }

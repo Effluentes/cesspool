@@ -1,0 +1,16 @@
+cmake_minimum_required(VERSION 3.25)
+
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+  project(cesspool_master_linux LANGUAGES CXX)
+  cmake_path(SET CESSPOOL_ROOT_DIR NORMALIZE "${CMAKE_CURRENT_LIST_DIR}/../..")
+  list(APPEND CMAKE_MODULE_PATH "${CESSPOOL_ROOT_DIR}/cmake")
+  set(CESSPOOL_STRICT_WARNINGS OFF)
+  include(CompilerWarnings)
+  include(CesspoolLibrary)
+  add_subdirectory("${CESSPOOL_ROOT_DIR}/packages/foundation/core" foundation)
+  add_subdirectory("${CESSPOOL_ROOT_DIR}/packages/monitoring/level" level)
+endif()
+
+add_executable(master_linux src/main.cc)
+target_include_directories(master_linux PRIVATE "${CESSPOOL_ROOT_DIR}/platforms/linux/include")
+target_link_libraries(master_linux PRIVATE foundation::core monitoring::level cesspool::warnings)

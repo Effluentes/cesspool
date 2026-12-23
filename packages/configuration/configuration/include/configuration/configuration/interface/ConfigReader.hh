@@ -1,15 +1,16 @@
 #pragma once
 
 #include <configuration/configuration/Configuration.hh>
+
 #include <expected>
 
 namespace configuration::interface
 {
     enum class ConfigReaderError
     {
-        CONFIGURATION_NOT_FOUND,
-        INVALID_FORMAT,
-        STORAGE_ERROR
+        configurationNotFound,
+        invalidFormat,
+        storageError
     };
 
     class ConfigReader

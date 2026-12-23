@@ -2,16 +2,19 @@
 
 #include <connectivity/provisioning/PairingPasskey.hh>
 #include <connectivity/provisioning/ProvisioningProtocol.hh>
-#include <connectivity/provisioning/interface/EntropySource.hh>
 #include <connectivity/provisioning/interface/ProvisioningTransport.hh>
 #include <observability/logs/Logger.hh>
 #include <observability/logs/Scopes.hh>
 #include <runtime/actors/common/Events.hh>
+#include <runtime/actors/common/ProgressSignal.hh>
+#include <runtime/actors/common/Signals.hh>
+#include <security/entropy/interface/EntropySource.hh>
 
 #include <cstddef>
 #include <cstdint>
-#include <qpcpp.hpp>
 #include <span>
+
+#include <qpcpp.hpp>
 
 namespace runtime::actors
 {
@@ -24,7 +27,7 @@ namespace runtime::actors
         ProvisioningAO(
             QP::QActive &networkAO,
             connectivity::interface::ProvisioningTransport &transport,
-            connectivity::interface::EntropySource &entropy,
+            security::interface::EntropySource &entropy,
             observability::logs::LogEmitter logEmitter = {}) noexcept;
 
         ProvisioningAO(ProvisioningAO const &) = delete;
@@ -38,6 +41,8 @@ namespace runtime::actors
         void onCommand(std::span<std::byte const> frame) noexcept override;
         void onTransportFailed() noexcept override;
 
+        void startProgress(ProgressSignal::Callback callback) noexcept { progress_.start(callback); }
+
     private:
         using Phase = connectivity::provisioning::ProvisioningPhase;
         using Error = connectivity::provisioning::ProvisioningError;
@@ -49,6 +54,7 @@ namespace runtime::actors
         };
 
         Q_STATE_DECL(initial);
+        Q_STATE_DECL(supervised);
         Q_STATE_DECL(idle);
         Q_STATE_DECL(active);
         Q_STATE_DECL(unavailable);
@@ -67,12 +73,13 @@ namespace runtime::actors
 
         QP::QActive &networkAO_;
         connectivity::interface::ProvisioningTransport &transport_;
-        connectivity::interface::EntropySource &entropy_;
+        security::interface::EntropySource &entropy_;
         observability::logs::Logger logger_;
         QP::QTimeEvt windowTimer_;
         QP::QTimeEvt stepTimer_;
         QP::QTimeEvt lingerTimer_;
         QP::QTimeEvt restartTimer_;
+        ProgressSignal progress_{*this};
 
         connectivity::provisioning::PairingPasskey passkey_{};
         connectivity::provisioning::ProvisionCommand candidate_{};

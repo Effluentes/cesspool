@@ -1,9 +1,6 @@
 idf_component_register(
   SRCS src/BleProvisioningTransport.cc
-  INCLUDE_DIRS
-    include
-    ${CMAKE_SOURCE_DIR}/packages/configuration/configuration/include
-    ${CMAKE_SOURCE_DIR}/packages/connectivity/provisioning/include
-    ${CMAKE_SOURCE_DIR}/packages/observability/logs/include
+  INCLUDE_DIRS include
   REQUIRES freertos
   PRIV_REQUIRES bt)
+target_link_libraries(${COMPONENT_LIB} PUBLIC connectivity::provisioning observability::logs)

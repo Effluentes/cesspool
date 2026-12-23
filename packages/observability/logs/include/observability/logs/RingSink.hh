@@ -1,11 +1,11 @@
 #pragma once
 
+#include <observability/logs/Concepts.hh>
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-
-#include "observability/logs/Concepts.hh"
 
 namespace observability::logs
 {

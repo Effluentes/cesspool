@@ -12,8 +12,8 @@ namespace connectivity::interface
 {
     enum class ProvisioningTransportError : std::uint8_t
     {
-        NOT_SUPPORTED,
-        OPERATION_FAILED
+        notSupported,
+        operationFailed
     };
 
     // Callbacks may arrive on any task; implementations must not block.

@@ -1,0 +1,10 @@
+V1 1 P 1000 | polled unknown normal -
+V1 2 S 1010 1000 7 42 1850 | raised fresh alarm 1850
+V1 3 P 2000 | polled fresh alarm 1850
+V1 4 P 3000 | polled fresh alarm 1850
+V1 5 P 4000 | expired stale alarm 1850
+V1 6 S 4010 2000 7 43 0 | unmatched stale alarm 1850
+V1 7 S 4020 4000 8 1 1550 | held fresh alarm 1550
+V1 8 S 4030 4000 8 1 1550 | out-of-order fresh alarm 1550
+V1 9 P 5000 | polled fresh alarm 1550
+V1 10 S 5010 5000 8 2 500 | cleared fresh normal 500

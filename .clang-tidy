@@ -41,6 +41,10 @@ CheckOptions:
     value: '_'
   - key: readability-identifier-naming.ProtectedMemberSuffix
     value: '_'
+  - key: readability-identifier-naming.EnumConstantCase
+    value: camelBack
+  - key: readability-identifier-naming.EnumConstantIgnoredRegexp
+    value: '[A-Z0-9_]+_SIG' # QP/C++ convention for signals
   - key: readability-identifier-naming.ConstexprVariableCase
     value: UPPER_CASE
 ...

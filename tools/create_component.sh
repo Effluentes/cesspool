@@ -41,10 +41,11 @@ mkdir -p "$TARGET_DIR/src"
 mkdir -p "$TARGET_DIR/tests"
 mkdir -p "$INCLUDE_FULL_PATH"
 
-# 3. Create completely empty CMakeLists.txt files
-touch "$PATH_WHERE/CMakeLists.txt"
-touch "$TARGET_DIR/src/CMakeLists.txt"
-touch "$TARGET_DIR/tests/CMakeLists.txt"
+# 3. Create a header-only library; see cmake/CesspoolLibrary.cmake for SOURCES and dependencies.
+if [ ! -e "$TARGET_DIR/CMakeLists.txt" ]; then
+    echo "cesspool_add_library($(basename "$PATH_WHERE")::$NAME)" > "$TARGET_DIR/CMakeLists.txt"
+fi
 
-echo "Directory structure and empty CMakeLists.txt files have been created."
+echo "Directory structure has been created."
+echo "Add this line to $PATH_WHERE/CMakeLists.txt: add_subdirectory($NAME)"
 echo "Component created at: $TARGET_DIR"

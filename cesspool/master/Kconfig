@@ -10,3 +10,15 @@ menu "Cesspool server"
             Leave empty to build firmware that is not tied to any server.
 
 endmenu
+
+menu "Cesspool simulator"
+
+    config CESSPOOL_SIMULATOR
+        bool "Build for the Wokwi simulator"
+        default n
+        help
+            Replaces Bluetooth provisioning with a simulated phone that sends the open
+            Wokwi-GUEST network. Pairing is skipped, so never flash this build to a device.
+            Normally enabled by platforms/esp32/simulator/build_firmware.sh.
+
+endmenu

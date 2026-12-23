@@ -1,12 +1,14 @@
 #pragma once
 
+#include <runtime/actors/common/Events.hh>
+#include <runtime/actors/common/Signals.hh>
+
 #include <concepts>
 #include <cstdint>
 #include <type_traits>
 #include <utility>
+
 #include <qpcpp.hpp>
-#include <runtime/actors/common/Events.hh>
-#include <runtime/actors/common/Signals.hh>
 
 namespace runtime::actors::bus
 {
@@ -19,13 +21,13 @@ namespace runtime::actors::bus
     template <>
     struct EventTraits<Signals::CONFIG_LOADED_SIG>
     {
-        using EventType = ConfigurationSettingsEvt;
+        using EventType = PreferencesEvt;
     };
 
     template <>
     struct EventTraits<Signals::CONFIG_CHANGED_SIG>
     {
-        using EventType = ConfigurationSettingsEvt;
+        using EventType = PreferencesEvt;
     };
 
     template <>
@@ -92,6 +94,18 @@ namespace runtime::actors::bus
     struct EventTraits<Signals::DISPLAY_DEVICE_CLAIM_SIG>
     {
         using EventType = DeviceClaimEvt;
+    };
+
+    template <>
+    struct EventTraits<Signals::DISPLAY_INPUT_SIG>
+    {
+        using EventType = InputEvt;
+    };
+
+    template <>
+    struct EventTraits<Signals::LEVEL_READING_SIG>
+    {
+        using EventType = LevelReadingEvt;
     };
 
     template <Signals Sig>

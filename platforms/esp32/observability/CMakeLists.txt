@@ -1,4 +1,5 @@
 idf_component_register(
-  SRCS src/Esp32Logger.cc
-  INCLUDE_DIRS include ${CMAKE_SOURCE_DIR}/packages/observability/logs/include
-  REQUIRES log esp_timer)
+  SRCS src/ConsoleSink.cc src/MonotonicClock.cc
+  INCLUDE_DIRS include
+  REQUIRES esp_timer freertos log)
+target_link_libraries(${COMPONENT_LIB} PUBLIC observability::logs)

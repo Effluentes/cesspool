@@ -9,14 +9,17 @@
 
 namespace cloud
 {
-    // Users enter only the base address of their server; the path is part of the protocol.
+    // Users enter only the base address of their server; the paths are part of the protocol.
     inline constexpr std::string_view CONFIGURATION_PATH = "/api/v1/device/configuration";
+    inline constexpr std::string_view LOGS_PATH = "/api/v1/device/logs";
+    static_assert(LOGS_PATH.size() <= CONFIGURATION_PATH.size());
 
     using EndpointUrl =
-        configuration::FixedString<configuration::MAX_SERVER_URL_LENGTH + CONFIGURATION_PATH.size()>;
+        foundation::FixedString<configuration::MAX_SERVER_URL_LENGTH + CONFIGURATION_PATH.size()>;
 
-    // Returns an empty string when the base address is not a valid server URL.
-    [[nodiscard]] constexpr EndpointUrl makeConfigurationEndpoint(std::string_view baseUrl) noexcept
+    // Returns an empty string when the base address is not a valid server URL. The path must be
+    // one of the constants above.
+    [[nodiscard]] constexpr EndpointUrl makeEndpoint(std::string_view baseUrl, std::string_view path) noexcept
     {
         EndpointUrl endpoint{};
         if (!configuration::isValidServerUrl(baseUrl))
@@ -30,8 +33,18 @@ namespace cloud
 
         std::array<char, EndpointUrl::capacity()> text{};
         const auto pathBegin = std::copy(baseUrl.begin(), baseUrl.end(), text.begin());
-        std::copy(CONFIGURATION_PATH.begin(), CONFIGURATION_PATH.end(), pathBegin);
-        (void)endpoint.assign(std::string_view{text.data(), baseUrl.size() + CONFIGURATION_PATH.size()});
+        std::copy(path.begin(), path.end(), pathBegin);
+        (void)endpoint.assign(std::string_view{text.data(), baseUrl.size() + path.size()});
         return endpoint;
+    }
+
+    [[nodiscard]] constexpr EndpointUrl makeConfigurationEndpoint(std::string_view baseUrl) noexcept
+    {
+        return makeEndpoint(baseUrl, CONFIGURATION_PATH);
+    }
+
+    [[nodiscard]] constexpr EndpointUrl makeLogsEndpoint(std::string_view baseUrl) noexcept
+    {
+        return makeEndpoint(baseUrl, LOGS_PATH);
     }
 } // namespace cloud

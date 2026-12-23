@@ -1,11 +1,13 @@
-#include "runtime/actors/system_ao/SystemAO.hh"
+#include <runtime/actors/system_ao/SystemAO.hh>
+
+#include <configuration/configuration/DeviceCredentialGenerator.hh>
+#include <runtime/actors/common/EventBus.hh>
+#include <runtime/actors/common/TimeTicks.hh>
 
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <utility>
-#include <runtime/actors/common/EventBus.hh>
-#include <runtime/actors/common/TimeTicks.hh>
 
 namespace runtime::actors
 {
@@ -17,14 +19,15 @@ namespace runtime::actors
         constexpr QP::QTimeEvtCtr RETRY_DELAY_TICKS = toQpTicks(2s);
         constexpr QP::QTimeEvtCtr REBOOT_GRACE_TICKS = toQpTicks(200ms);
         constexpr QP::QTimeEvtCtr OPERATIONAL_STABLE_TICKS = toQpTicks(10s);
+        constexpr std::uint8_t MAX_RECOVERY_ATTEMPTS = 3U;
     } // namespace
 
     SystemAO::SystemAO(
         QP::QActive &provisioningAO,
         QP::QActive &networkAO,
         configuration::interface::ConfigurationStore &configStore,
-        common::interface::SystemRestart &systemRestart,
-        connectivity::interface::EntropySource &entropy,
+        device::interface::SystemRestart &systemRestart,
+        security::interface::EntropySource &entropy,
         observability::logs::LogEmitter logEmitter) noexcept
         : QP::QActive(Q_STATE_CAST(&SystemAO::initial)),
           provisioningAO_(provisioningAO),
@@ -48,21 +51,16 @@ namespace runtime::actors
             [code, recoverable](FaultRaisedEvt &fault) noexcept
             {
                 fault.faultCode = code;
-                fault.severity = FaultSeverity::Critical;
+                fault.severity = FaultSeverity::critical;
                 fault.recoverable = recoverable;
             });
     }
 
-    void SystemAO::notifyDisplayConfigReady() noexcept
+    void SystemAO::publishPreferences() noexcept
     {
         bus::publish<Signals::CONFIG_LOADED_SIG>(
             this,
-            [this](ConfigurationSettingsEvt &evt) noexcept
-            {
-                evt.language = activeConfiguration_.language;
-                evt.screensaverScreen = activeConfiguration_.screensaverScreen;
-                evt.homeScreen = activeConfiguration_.homeScreen;
-            });
+            [this](PreferencesEvt &evt) noexcept { evt.preferences = activeConfiguration_.preferences; });
     }
 
     void SystemAO::requestNetworkConnection() noexcept
@@ -89,7 +87,7 @@ namespace runtime::actors
             updatedConfiguration.serverUrl != activeConfiguration_.serverUrl)
         {
             // Each server gets its own secret: one server cannot impersonate us at another.
-            updatedConfiguration.deviceCredential = generateDeviceCredential();
+            updatedConfiguration.deviceCredential = configuration::generateDeviceCredential(entropy_);
         }
         if (!configStore_.writeConfiguration(updatedConfiguration).has_value())
         {
@@ -102,22 +100,6 @@ namespace runtime::actors
         bus::post<Signals::WIFI_CREDENTIALS_STORED_SIG>(provisioningAO_, this);
     }
 
-    configuration::DeviceCredential SystemAO::generateDeviceCredential() noexcept
-    {
-        configuration::DeviceCredential credential{};
-        std::uint32_t word = 0U;
-        for (std::size_t index = 0U; index < credential.bytes.size(); ++index)
-        {
-            const auto shift = 8U * (index % sizeof(word));
-            if (shift == 0U)
-            {
-                word = entropy_.next();
-            }
-            credential.bytes[index] = static_cast<std::uint8_t>((word >> shift) & 0xFFU);
-        }
-        return credential;
-    }
-
     // Records migrated from schema 5 have no credential yet.
     void SystemAO::ensureDeviceCredential() noexcept
     {
@@ -126,7 +108,7 @@ namespace runtime::actors
             return;
         }
         auto updatedConfiguration = activeConfiguration_;
-        updatedConfiguration.deviceCredential = generateDeviceCredential();
+        updatedConfiguration.deviceCredential = configuration::generateDeviceCredential(entropy_);
         if (!configStore_.writeConfiguration(updatedConfiguration).has_value())
         {
             // Without a stored identity the device works locally and stays off the server.
@@ -153,7 +135,7 @@ namespace runtime::actors
         const auto configuration = configStore_.readConfiguration();
         if (!configuration.has_value())
         {
-            if (configuration.error() == configuration::interface::ConfigReaderError::STORAGE_ERROR)
+            if (configuration.error() == configuration::interface::ConfigReaderError::storageError)
             {
                 logger_.error("Configuration storage read failed");
                 return ConfigLoadResult::storageError;
@@ -167,10 +149,9 @@ namespace runtime::actors
         }
 
         activeConfiguration_ = configuration.value();
-        hasConfiguration_ = true;
         ensureDeviceCredential();
         announceServer();
-        notifyDisplayConfigReady();
+        publishPreferences();
         return ConfigLoadResult::activated;
     }
 
@@ -183,9 +164,18 @@ namespace runtime::actors
         bus::subscribe<Signals::FACTORY_RESET_REQ_SIG>(*this);
         bus::subscribe<Signals::WIFI_CREDENTIALS_VERIFIED_SIG>(*this);
         bus::subscribe<Signals::PROVISIONING_DONE_SIG>(*this);
-        bus::subscribe<Signals::PROVISIONING_FAILED_SIG>(*this);
         bus::subscribe<Signals::PROVISIONING_CANCELLED_SIG>(*this);
         return tran(&alive);
+    }
+
+    Q_STATE_DEF(SystemAO, supervised)
+    {
+        if (e->sig == Signals::ACTOR_PROGRESS_SIG)
+        {
+            progress_.dispatch(e);
+            return Q_HANDLED();
+        }
+        return super(&QP::QHsm::top);
     }
 
     Q_STATE_DEF(SystemAO, alive)
@@ -208,9 +198,8 @@ namespace runtime::actors
             auto const &fault = *Q_EVT_CAST(FaultRaisedEvt);
             faultCode_ = fault.faultCode;
 
-            if (fault.severity == FaultSeverity::Warning)
+            if (fault.severity == FaultSeverity::warning)
             {
-                warningFaultActive_ = true;
                 logger_.warn("Warning fault raised (code={})", std::to_underlying(faultCode_));
                 return Q_HANDLED();
             }
@@ -235,11 +224,10 @@ namespace runtime::actors
             if (!configStore_.eraseConfiguration().has_value())
             {
                 logger_.error("Failed to erase configuration during factory reset");
-                raiseCriticalFault(FaultCode::ConfigurationStorageFailure, false);
+                raiseCriticalFault(FaultCode::configurationStorageFailure, false);
                 return Q_HANDLED();
             }
             activeConfiguration_ = {};
-            hasConfiguration_ = false;
             return tran(&rebooting);
         }
 
@@ -251,7 +239,7 @@ namespace runtime::actors
 
         default:
         {
-            return super(&QP::QHsm::top);
+            return super(&supervised);
         }
         }
     }
@@ -308,7 +296,7 @@ namespace runtime::actors
             }
             if (result == ConfigLoadResult::storageError)
             {
-                raiseCriticalFault(FaultCode::ConfigurationStorageFailure, true);
+                raiseCriticalFault(FaultCode::configurationStorageFailure, true);
                 return Q_HANDLED();
             }
             logger_.warn("Configuration missing or invalid; entering FIRST_CONFIGURATION");
@@ -339,24 +327,23 @@ namespace runtime::actors
             const auto result = tryLoadAndActivateConfig();
             if (result == ConfigLoadResult::storageError)
             {
-                raiseCriticalFault(FaultCode::ConfigurationStorageFailure, true);
+                raiseCriticalFault(FaultCode::configurationStorageFailure, true);
                 return Q_HANDLED();
             }
             if (result != ConfigLoadResult::activated)
             {
                 logger_.error("Provisioning completed without a valid configuration");
-                raiseCriticalFault(FaultCode::ProvisioningInvalidConfiguration, true);
+                raiseCriticalFault(FaultCode::provisioningInvalidConfiguration, true);
                 return Q_HANDLED();
             }
             logger_.info("Initial configuration saved; entering OPERATIONAL");
             return tran(&operational);
         }
 
-        case Signals::PROVISIONING_FAILED_SIG:
         case Signals::PROVISIONING_CANCELLED_SIG:
         {
-            logger_.warn("Initial provisioning failed or cancelled");
-            raiseCriticalFault(FaultCode::ProvisioningAborted, true);
+            logger_.warn("Initial provisioning cancelled");
+            raiseCriticalFault(FaultCode::provisioningAborted, true);
             return Q_HANDLED();
         }
 
@@ -392,38 +379,31 @@ namespace runtime::actors
 
         case Signals::CONFIG_CHANGED_SIG:
         {
-            auto const &settings = *Q_EVT_CAST(ConfigurationSettingsEvt);
-            if (!configuration::isValid(settings.language) ||
-                !configuration::isValid(settings.screensaverScreen) ||
-                !configuration::isValid(settings.homeScreen))
+            auto const &preferences = Q_EVT_CAST(PreferencesEvt)->preferences;
+            if (!configuration::isValid(preferences))
             {
-                logger_.warn("Ignoring invalid configuration settings update");
+                logger_.warn("Ignoring invalid preferences");
                 return Q_HANDLED();
             }
-
-            if (settings.language == activeConfiguration_.language &&
-                settings.screensaverScreen == activeConfiguration_.screensaverScreen &&
-                settings.homeScreen == activeConfiguration_.homeScreen)
+            if (preferences == activeConfiguration_.preferences)
             {
-                // Confirm without a flash write: the server resends settings after every boot.
-                notifyDisplayConfigReady();
+                // Confirm without a flash write: the server resends preferences after every boot.
+                publishPreferences();
                 return Q_HANDLED();
             }
 
             auto updatedConfiguration = activeConfiguration_;
-            updatedConfiguration.language = settings.language;
-            updatedConfiguration.screensaverScreen = settings.screensaverScreen;
-            updatedConfiguration.homeScreen = settings.homeScreen;
+            updatedConfiguration.preferences = preferences;
             if (!configStore_.writeConfiguration(updatedConfiguration).has_value())
             {
-                logger_.error("Failed to save configuration settings");
-                raiseCriticalFault(FaultCode::ConfigurationStorageFailure, true);
+                logger_.error("Failed to save preferences");
+                raiseCriticalFault(FaultCode::configurationStorageFailure, true);
                 return Q_HANDLED();
             }
 
             activeConfiguration_ = updatedConfiguration;
-            notifyDisplayConfigReady();
-            logger_.info("Configuration settings persisted");
+            publishPreferences();
+            logger_.info("Preferences saved");
             return Q_HANDLED();
         }
 
@@ -440,10 +420,9 @@ namespace runtime::actors
             return Q_HANDLED();
         }
 
-        case Signals::PROVISIONING_FAILED_SIG:
         case Signals::PROVISIONING_CANCELLED_SIG:
         {
-            logger_.warn("Reconfiguration aborted or failed; keeping active configuration");
+            logger_.warn("Reconfiguration cancelled; keeping active configuration");
             requestNetworkConnection();
             return Q_HANDLED();
         }
@@ -451,7 +430,6 @@ namespace runtime::actors
         case Signals::OPERATIONAL_STABLE_SIG:
         {
             retryAttempts_ = 0U;
-            warningFaultActive_ = false;
             logger_.info("System operational stability reached; retry counter reset");
             return Q_HANDLED();
         }
@@ -473,9 +451,9 @@ namespace runtime::actors
                 "State: FAULTED (code={}, attempt={}/{})",
                 std::to_underlying(faultCode_),
                 retryAttempts_,
-                maxRecoveryAttempts_);
+                MAX_RECOVERY_ATTEMPTS);
 
-            if (faultRecoverable_ && (retryAttempts_ < maxRecoveryAttempts_))
+            if (faultRecoverable_ && (retryAttempts_ < MAX_RECOVERY_ATTEMPTS))
             {
                 retryTimer_.armX(RETRY_DELAY_TICKS, 0U);
             }
@@ -506,7 +484,7 @@ namespace runtime::actors
 
         default:
         {
-            return super(&QP::QHsm::top);
+            return super(&supervised);
         }
         }
     }
@@ -537,7 +515,7 @@ namespace runtime::actors
 
         default:
         {
-            return super(&QP::QHsm::top);
+            return super(&supervised);
         }
         }
     }

@@ -36,6 +36,7 @@ The project is under active development and is not ready for production use.
 | Wi-Fi | Skeleton | State machine exists; no ESP32 adapter, not wired in |
 | Sensors, CC1101 radio and slave node | Planned | No live tank measurements yet |
 | OTA update | Planned | Menu entry only |
+| Remote R&D flags and log upload | Implemented | Defined in [`rnd_flags.yaml`](./rnd_flags.yaml); needs a server, not tested on hardware |
 | Task watchdog and heartbeats | Planned | |
 
 Details and priorities are in the [technical backlog](./docs/backlog/improvements.md).
@@ -145,35 +146,60 @@ Press `Ctrl+]` to leave the monitor.
 
 ### Simulate
 
-Build the firmware, then start the simulator from the Wokwi extension in your editor. [`wokwi.toml`](./wokwi.toml) already points to the build output.
+Wokwi does not emulate Bluetooth, so it needs its own firmware variant:
+
+```bash
+bash platforms/esp32/simulator/build_firmware.sh
+```
+
+Then start the simulator from the Wokwi extension in your editor; [`wokwi.toml`](./wokwi.toml) already points to this build. A simulated phone completes the first configuration with the `Wokwi-GUEST` network. This firmware skips pairing, so never flash it to a real device.
 
 ## Testing
 
-Host tests run `SystemAO` and `DisplayAO` on the QP/C++ POSIX port, without ESP32 hardware. They require CMake 3.22 or newer and GCC 14 or newer. The first run downloads Catch2.
+Host tests run the production code on a PC in virtual time, without ESP32 hardware. They require CMake 3.25 or newer and GCC 14 or newer. The first run downloads Catch2.
 
 ```bash
-bash runtime/actors/system_ao/tests/run_host_tests.sh
+idf.py host_tests
 ```
 
-The Catch2 suite covers startup, configuration handling, fault recovery, reset flows, display behaviour, the configuration codec and logging. To run a subset after building, pass a test name or tag:
+The tests are a separate CMake project, because they are compiled for the PC. Without ESP-IDF, use it directly; Python 3 with PyYAML is required:
 
 ```bash
-./build/system-ao-host-tests/SystemAOHostTests --list-tests
-./build/system-ao-host-tests/SystemAOHostTests "[screensaver]"
+cmake -S tests -B build/host-tests
+cmake --build build/host-tests --parallel --target check
+```
+
+The Catch2 suite covers the actors (startup, first configuration, fault recovery, reset flows, display) and the platform-agnostic code in `packages/` (configuration storage, provisioning and server protocols, logging). Tests live next to the code they check and have three levels:
+
+| Level | Scope | Location | Target |
+|---|---|---|---|
+| UT | One library | `packages/*/*/tests/` | `check_ut` |
+| MT | Single actors | `runtime/actors/*/tests/` | `check_mt` |
+| SCT | The whole master firmware on virtual hardware | `cesspool/master/tests/sct/` | `check_sct` |
+
+After the first run, a single level can be started with, for example, `cmake --build build/host-tests --target check_sct`.
+
+To run a subset after building, pass a test name or tag:
+
+```bash
+./build/host-tests/bin/SystemAOHostTests --list-tests
+./build/host-tests/bin/SystemAOHostTests "[screensaver]"
 ```
 
 ## Repository layout
 
 ```text
 .
-├── cesspool/master/      Master node entry point and composition root
+├── cesspool/             Entry points: master (product), master_lab, slave and master_linux (lab)
 ├── runtime/
 │   ├── actors/           Active Objects, signals, events and typed event bus
 │   └── composite_root/   Application startup and actor orchestration
 ├── packages/             Platform-agnostic domain models and port interfaces
-├── platforms/esp32/      ESP-IDF implementations of the ports
+├── platforms/esp32/      ESP-IDF implementations of the ports, Wokwi firmware build
+├── tests/                Host test project
 ├── cmake/                Build helpers and compiler flags
 ├── docs/                 Architecture, decision records and backlog
+├── rnd_flags.yaml        Flags that can be changed on a running device
 ├── diagram.json          Wokwi circuit
 └── wokwi.toml            Wokwi firmware configuration
 ```

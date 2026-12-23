@@ -1,4 +1,5 @@
 [wokwi]
 version = 1
-firmware = 'build/cesspool.bin'
-elf = 'build/cesspool.elf'
+# Built by platforms/esp32/simulator/build_firmware.sh
+firmware = 'build/simulator/cesspool.bin'
+elf = 'build/simulator/cesspool.elf'
