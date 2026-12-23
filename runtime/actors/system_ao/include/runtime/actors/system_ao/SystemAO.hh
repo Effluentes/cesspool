@@ -8,6 +8,7 @@
 #include <runtime/actors/common/Signals.hh>
 #include <runtime/actors/common/interface/SystemRestart.hh>
 #include <configuration/configuration/interface/ConfigurationStore.hh>
+#include <connectivity/provisioning/interface/EntropySource.hh>
 
 namespace runtime::actors
 {
@@ -16,8 +17,10 @@ namespace runtime::actors
     public:
         SystemAO(
             QP::QActive &provisioningAO,
+            QP::QActive &networkAO,
             configuration::interface::ConfigurationStore &configStore,
             common::interface::SystemRestart &systemRestart,
+            connectivity::interface::EntropySource &entropy,
             observability::logs::LogEmitter logEmitter = {}) noexcept;
 
         SystemAO(SystemAO const &) = delete;
@@ -44,11 +47,18 @@ namespace runtime::actors
 
         void raiseCriticalFault(FaultCode code, bool recoverable) noexcept;
         void notifyDisplayConfigReady() noexcept;
+        void requestNetworkConnection() noexcept;
+        void commitProvisionedNetwork(ProvisionedNetworkEvt const &network) noexcept;
+        [[nodiscard]] configuration::DeviceCredential generateDeviceCredential() noexcept;
+        void ensureDeviceCredential() noexcept;
+        void announceServer() noexcept;
         [[nodiscard]] ConfigLoadResult tryLoadAndActivateConfig() noexcept;
 
         QP::QActive &provisioningAO_;
+        QP::QActive &networkAO_;
         configuration::interface::ConfigurationStore &configStore_;
         common::interface::SystemRestart &systemRestart_;
+        connectivity::interface::EntropySource &entropy_;
         observability::logs::Logger logger_;
         QP::QTimeEvt retryTimer_;
         QP::QTimeEvt operationalStableTimer_;

@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <sys/types.h>
 #include <cstdio>
 #include <span>
 #include <type_traits>

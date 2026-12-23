@@ -20,6 +20,8 @@ target_include_directories(
 target_link_libraries(${NAME} PUBLIC
 actors::system_ao
 actors::provisioning_ao
+actors::wifi_ao
+actors::cloud_sync_ao
 actors::display_ao
 actors::common)
 

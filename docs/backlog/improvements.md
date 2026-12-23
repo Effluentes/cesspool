@@ -23,8 +23,10 @@
 ## P2 — Missing Product Features
 
 - **[PARTIAL] P2-1.** `SETTINGS` menu actions: `Reset` (`SYSTEM_RESET_REQ_SIG`) and `Factory reset` (`FACTORY_RESET_REQ_SIG` + `eraseConfiguration()`) are wired (**DONE**); `Update` (OTA) remains pending.
-- **[OPEN] P2-2.** `ProvisioningAO` BLE/SoftAP implementation and wiring in `SystemAO`.
-- **[OPEN] P2-3.** ESP32 adapter for `connectivity::interface::WiFi` and wiring `WiFiAO` into `SystemOrchestrator`.
+- **[PARTIAL] P2-2.** First configuration: protocol, actors, sandbox and ESP32 NimBLE adapter written; hardware test and a UI trigger for reconfiguration pending.
+- **[PARTIAL] P2-3.** `WiFiAO` and the ESP32 `WiFiStation` adapter written; hardware test pending.
+- **[PARTIAL] P2-7.** `CloudSyncAO`, binary protocol, HTTPS adapter, user-selected server and per-server device credential (ADR-012) written; hardware test, a real backend and certificate expiry checks (needs SNTP) pending.
+- **[OPEN] P2-8.** Flash encryption and secure boot (burns eFuses, needs an explicit decision) and periodic credential rotation.
 - **[OPEN] P2-4.** Sensor acquisition and `master ↔ slave` radio communication (`cc1101`, `cesspool/slave/`).
 - **[DONE] P2-5.** Enabled OpenTelemetry-aligned `observability::logs` + `Esp32ConsoleSink`, eliminated all `std::printf` calls outside `Q_onAssert`, upgraded all targets to **C++26**, and added `.clang-format`, `.clang-tidy`, and `CMakeGraphVizOptions.cmake`.
 - **[PARTIAL] P2-6.** Added `RTC_NOINIT_ATTR` crash breadcrumbs in `main.cc` (**DONE**); ESP-IDF Task Watchdog (TWDT) + AO heartbeats remain pending.

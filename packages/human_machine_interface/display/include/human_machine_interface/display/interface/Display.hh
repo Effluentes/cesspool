@@ -23,7 +23,8 @@ namespace human_machine_interface::interface
         LANGUAGE_SETTINGS,
         HOME_SCREEN_SETTINGS,
         TANK_LEVEL,
-        FIRST_CONFIGURATION
+        FIRST_CONFIGURATION,
+        DEVICE_CLAIM
     };
 
     enum class DisplayInput : std::uint8_t

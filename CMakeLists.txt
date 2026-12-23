@@ -49,6 +49,10 @@ if(ESP_32)
       ${MAIN_DIR}
       ${CMAKE_SOURCE_DIR}/platforms/esp32/configuration/configuration
       ${CMAKE_SOURCE_DIR}/platforms/esp32/observability
+      ${CMAKE_SOURCE_DIR}/platforms/esp32/connectivity/ble_provisioning
+      ${CMAKE_SOURCE_DIR}/platforms/esp32/connectivity/wifi_station
+      ${CMAKE_SOURCE_DIR}/platforms/esp32/cloud/https_client
+      ${CMAKE_SOURCE_DIR}/platforms/esp32/security/secure_entropy
       ${CMAKE_SOURCE_DIR}/platforms/esp32/human_machine_interface/display)
   include($ENV{IDF_PATH}/tools/cmake/project.cmake)
   project(cesspool)

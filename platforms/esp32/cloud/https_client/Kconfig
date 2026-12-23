@@ -1,0 +1,6 @@
+menu "Cesspool HTTPS client adapter"
+
+    # EspHttpsClient uses the ESP-IDF certificate bundle (esp_crt_bundle_attach) and
+    # global HTTP/TLS options from sdkconfig. Component-specific knobs can be added here later.
+
+endmenu

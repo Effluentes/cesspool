@@ -1,20 +1,29 @@
+#include <cloud/configuration_sync/BinaryPayloadCodec.hh>
+#include <esp32/cloud/EspHttpsClient.hh>
 #include <esp32/configuration/configuration/ConfigurationStore/ConfigurationStore.hh>
+#include <esp32/connectivity/BleProvisioningTransport.hh>
+#include <esp32/connectivity/WiFiStation.hh>
 #include <esp32/human_machine_interface/display/Display.hh>
+#include <esp32/security/SecureEntropy.hh>
 #include <observability/Esp32Logger.hh>
 #include <observability/logs/Logger.hh>
 #include <observability/logs/Scopes.hh>
 #include <runtime/composite_root/app/App.hh>
 #include <runtime/composite_root/system_orchestrator/SystemOrchestrator.hh>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <string_view>
 #include <esp_attr.h>
 #include <esp_err.h>
+#include <esp_mac.h>
 #include <esp_system.h>
 #include <esp_timer.h>
 #include <qpcpp.hpp>
+#include <sdkconfig.h>
 
 namespace
 {
@@ -63,6 +72,39 @@ namespace
             esp_restart();
         }
     };
+
+    // "cesspool-" followed by the factory MAC address in lowercase hex.
+    cloud::DeviceId readDeviceId()
+    {
+        constexpr std::string_view PREFIX = "cesspool-";
+        constexpr std::string_view HEX_DIGITS = "0123456789abcdef";
+
+        std::array<std::uint8_t, 6U> mac{};
+        ESP_ERROR_CHECK(esp_efuse_mac_get_default(mac.data()));
+
+        std::array<char, PREFIX.size() + (2U * mac.size())> text{};
+        auto output = std::copy(PREFIX.begin(), PREFIX.end(), text.begin());
+        for (const auto octet : mac)
+        {
+            *output++ = HEX_DIGITS[octet >> 4U];
+            *output++ = HEX_DIGITS[octet & 0x0FU];
+        }
+
+        cloud::DeviceId deviceId{};
+        (void)deviceId.assign(std::string_view{text.data(), text.size()});
+        return deviceId;
+    }
+
+    configuration::ServerUrl defaultServerUrl()
+    {
+        constexpr std::string_view URL = CONFIG_CESSPOOL_SERVER_URL;
+        static_assert(
+            URL.empty() || configuration::isValidServerUrl(URL),
+            "CONFIG_CESSPOOL_SERVER_URL must look like https://host[:port][/path]");
+        configuration::ServerUrl url{};
+        (void)url.assign(URL);
+        return url;
+    }
 
     [[maybe_unused]] std::uint8_t qfTickSender{};
     esp_timer_handle_t qfTickTimer{};
@@ -136,10 +178,28 @@ extern "C" void app_main()
     static esp32::human_machine_interface::Display esp32Display;
     static human_machine_interface::interface::Display &display = esp32Display;
     static Esp32SystemRestart systemRestart;
+
+    // Must be seeded before any radio is switched on.
+    static esp32::security::SecureEntropy entropy;
+    entropy.init();
+
+    static const cloud::DeviceId deviceId = readDeviceId();
+    static esp32::connectivity::WiFiStation wifi(logEmitter);
+    static esp32::connectivity::BleProvisioningTransport provisioningTransport(deviceId.view(), logEmitter);
+    static esp32::cloud::EspHttpsClient https(logEmitter);
+    static const cloud::BinaryPayloadCodec codec;
     static runtime::composite_root::SystemOrchestrator orchestrator(
         configurationStore,
         display,
         systemRestart,
+        runtime::composite_root::ConnectivityPorts{
+            .wifi = wifi,
+            .provisioningTransport = provisioningTransport,
+            .entropy = entropy,
+            .https = https,
+            .codec = codec,
+            .deviceId = deviceId,
+            .defaultServerUrl = defaultServerUrl()},
         logEmitter);
     static runtime::composite_root::App app(orchestrator, logEmitter);
     app.run();

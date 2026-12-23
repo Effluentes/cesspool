@@ -214,6 +214,7 @@ namespace esp32::human_machine_interface
             showTankLevelScreen(content);
             break;
         case DisplayScreen::FIRST_CONFIGURATION:
+        case DisplayScreen::DEVICE_CLAIM:
             showFirstConfigurationScreen(content);
             break;
         default:
@@ -294,6 +295,15 @@ namespace esp32::human_machine_interface
 
     void Display::showFirstConfigurationScreen(DisplayContent const &content)
     {
-        drawCentered(hardwareState().u8g2, content.title, 36U);
+        auto &u8g2 = hardwareState().u8g2;
+        if (content.firstLine == nullptr)
+        {
+            drawCentered(u8g2, content.title, 36U);
+            return;
+        }
+        drawCentered(u8g2, content.title, 12U);
+        u8g2_DrawHLine(&u8g2, 0U, 17U, 128U);
+        drawCentered(u8g2, content.firstLine, 34U);
+        drawCentered(u8g2, content.secondLine, 52U);
     }
 } // namespace esp32::human_machine_interface

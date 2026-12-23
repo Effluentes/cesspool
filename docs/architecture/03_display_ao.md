@@ -4,7 +4,7 @@
 
 Files: `runtime/actors/display_ao/include/runtime/actors/display_ao/DisplayAO.hh`, `runtime/actors/display_ao/src/DisplayAO.cc`, `platforms/esp32/human_machine_interface/display/src/Display.cc`.
 
-- **Subscriptions:** `CONFIG_LOADED_SIG`, `DISPLAY_SHOW_FIRST_CONFIGURATION_SIG`, `DISPLAY_SHOW_ERROR_SIG`, `DISPLAY_SHOW_MENU_SIG`.
+- **Subscriptions:** `CONFIG_LOADED_SIG`, `DISPLAY_SHOW_FIRST_CONFIGURATION_SIG`, `DISPLAY_SHOW_ERROR_SIG`, `DISPLAY_SHOW_MENU_SIG`, `DISPLAY_PROVISIONING_STATUS_SIG`, `DISPLAY_DEVICE_CLAIM_SIG`, `DISPLAY_DEVICE_CLAIMED_SIG`.
 - **Timers (`toQpTicks`, `1 tick = 1 ms`):**
   - `transitionTimer_` — `3s` in `postSplash` (`TRANSITION_TIMEOUT_SIG`)
   - `inputTimer_` — `10ms` GPIO poll (`DISPLAY_INPUT_POLL_SIG`)
@@ -64,6 +64,8 @@ stateDiagram-v2
         screensaver --> interactive : any input or CONFIG_LOADED_SIG [disabled] (restores screensaverReturnView_)
     }
 
+    operational --> deviceClaim : DISPLAY_DEVICE_CLAIM_SIG [code not dismissed]
+    deviceClaim --> operational : DISPLAY_DEVICE_CLAIMED_SIG or BACK / HOME / SELECT
     operational --> error : DISPLAY_SHOW_ERROR_SIG
     operational --> firstConfiguration : DISPLAY_SHOW_FIRST_CONFIGURATION_SIG
 ```

@@ -1,7 +1,7 @@
 # Cesspool — Project Memory (Single Source of Truth)
 
 > Read this file FIRST at the start of any session. Keep it concise, factual, and synced with `HEAD`.
-> Last synced: `2026-12-23` (Stage 1 + Stage 2 senior refactor applied; firmware build and host tests green)
+> Last synced: `2026-12-23` (first configuration stage 2 builds with `idf.py`; user-selected server and zero-trust identity added afterwards, NOT built; host tests and sandbox not run yet)
 
 ---
 
@@ -31,6 +31,9 @@
 7. **English-only repository:** All source code, comments, identifiers, docs, ADRs, journal entries, and commit messages MUST be in English (device UI translations in `DisplayAO.cc` may include other languages like Polish).
 8. **Type-safe QP signaling & units:** Use `bus::publish<Sig>` / `bus::post<Sig>` / `bus::subscribe<Sig>` (`EventBus.hh`), `toQpTicks(std::chrono::milliseconds)` (`TimeTicks.hh`), and `std::to_underlying(...)` instead of raw `Q_NEW` / `static_cast` / magic tick numbers.
 9. **No unsolicited builds or test runs:** Do NOT run `idf.py`, `cmake`, `ctest`, `run_host_tests.sh`, or compilers unless the user explicitly asks in the current turn (saves tokens; user runs builds locally).
+10. **External callbacks use `bus::tryPost`:** radio and network events are dropped under overload, never asserted; receivers recover by timeout.
+11. **Timers are limited to 65535 ms** (16-bit QP counters on ESP32); split longer waits, see `CloudSyncAO::armPollTimer`.
+12. **Zero trust (ADR-012):** authenticate every request, HTTPS only, validate all external input, never log or display secrets, never use the device ID as proof of identity, one credential per server.
 
 ---
 
@@ -41,9 +44,10 @@
 |---:|---|---|---:|---:|---|
 | 0 | `RESERVE_PRIORITY` | — | — | — | Reserved by QP |
 | 1 | `DISPLAY_AO_PRIORITY` | `DisplayAO` | 10 | 4096 B | Active (`operational` -> `interactive` \| `screensaver`) |
-| 2 | `NETWORK_AO_PRIORITY` | `WiFiAO` | — | — | HSM skeleton, NOT wired |
-| 3 | `PROVISIONING_AO_PRIORITY` | `ProvisioningAO` | 10 | 4096 B | Started, stub only |
-| 4 | `SYSTEM_AO_PRIORITY` | `SystemAO` | 10 | 4096 B | Active (subscribes `CONFIG_CHANGED_SIG`, `SYSTEM_RESET_REQ_SIG`, `FACTORY_RESET_REQ_SIG`) |
+| 2 | `CLOUD_SYNC_AO_PRIORITY` | `CloudSyncAO` | 8 | 4096 B | Wired to `EspHttpsClient` |
+| 3 | `NETWORK_AO_PRIORITY` | `WiFiAO` | 8 | 4096 B | Wired to `WiFiStation` |
+| 4 | `PROVISIONING_AO_PRIORITY` | `ProvisioningAO` | 10 | 4096 B | Wired to `BleProvisioningTransport` |
+| 5 | `SYSTEM_AO_PRIORITY` | `SystemAO` | 10 | 4096 B | Active; single configuration writer, commits verified Wi-Fi credentials |
 
 ### System Tick & Timers (`1 tick = 1 ms` via `esp_timer` `"qp_tick"` in `main.cc`)
 - `SystemAO`: `configLoadTimer_` (1 ms), `retryTimer_` (2000 ms in `faulted`, 200 ms in `rebooting`), `operationalStableTimer_` (10000 ms).
@@ -54,15 +58,17 @@
 - KY-040 Rotary Encoder: `CLK=GPIO16`, `DT=GPIO17`, `SW=GPIO18`
 - Buttons (internal pull-up, 3-sample debounce): `HOME=GPIO26`, `BACK=GPIO27`
 
-### NVS Schema v5 (`platforms/esp32/configuration/.../ConfigurationStore.cc`)
+### NVS Schema v6 (`platforms/esp32/configuration/.../ConfigurationStore.cc`)
 - Namespace: `"config"`, single atomic key `"cfg_blob"`.
-- Binary `PersistedConfigurationBlob`: `{magic=0x4353504C, schemaVersion=5, language, screensaverScreen, homeScreen, ssidLength, passwordLength, reserved, ssid[32], password[64], crc32}`.
+- Binary `PersistedConfigurationBlob`: `{magic=0x4353504C, schemaVersion=6, language, screensaverScreen, homeScreen, ssidLength, passwordLength, serverUrlLength, ssid[32], password[64], serverUrl[128], deviceCredential[32], crc32}`; v5 is migrated on read.
 
 ---
 
 ## 4. Active Focus & Remaining Open Items (See `docs/backlog/improvements.md`)
 - **Host tests (`P0-1`):** Migrated to **Catch2 v3.7.1** (`runtime/actors/system_ao/tests/CMakeLists.txt` + `run_host_tests.sh`, 17 `TEST_CASE`s including `ConfigurationCodec` and OpenTelemetry `RingSink`); 17/17 passing on host, and `idf.py build` is green (2026-12-23). Not yet run on hardware.
-- **Next hardware/feature stages:** PCNT/ISR encoder (`P1-5`), ESP32 `WiFi` adapter + `WiFiAO` wiring (`P2-3`), `ProvisioningAO` BLE/SoftAP (`P2-2`), TWDT (`P2-6`).
+- **First configuration (`P2-2`, `P2-3`, `P2-7`, ADR-009/010/011/012):** actors, sandbox and ESP32 adapters written. Next: build, run host tests, test on hardware (Bluetooth is not simulated by Wokwi), then a real backend.
+- **Build config:** required options are in `sdkconfig.defaults`; it does not override an existing `sdkconfig`. Flash is 4 MB (`partitions.csv`).
+- **Other next stages:** PCNT/ISR encoder (`P1-5`), TWDT (`P2-6`).
 
 ---
 

@@ -5,7 +5,9 @@
 #include <nvs.h>
 #include <nvs_flash.h>
 
+#include <array>
 #include <cstddef>
+#include <span>
 
 namespace esp32::configuration
 {
@@ -143,24 +145,20 @@ namespace esp32::configuration
             return std::unexpected(Error::STORAGE_ERROR);
         }
 
-        PersistedConfigurationBlob blob{};
-        std::size_t blobSize = sizeof(blob);
+        // Records written by older firmware are shorter; the codec recognizes them by size.
+        std::array<std::byte, sizeof(PersistedConfigurationBlob)> blob{};
+        std::size_t blobSize = blob.size();
         const auto readResult = nvs_get_blob(
             handle.get(),
             detail::CONFIGURATION_BLOB_KEY,
-            &blob,
+            blob.data(),
             &blobSize);
         if (auto result = checkNvsReadResult(readResult); !result)
         {
             return std::unexpected(result.error());
         }
 
-        if (blobSize != sizeof(blob))
-        {
-            return std::unexpected(Error::INVALID_FORMAT);
-        }
-
-        return ::configuration::codec::decode(blob);
+        return ::configuration::codec::decode(std::span<std::byte const>{blob}.first(blobSize));
     }
 
     std::expected<void, ::configuration::interface::ConfigWriterError>

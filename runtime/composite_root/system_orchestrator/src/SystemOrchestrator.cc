@@ -6,10 +6,26 @@ namespace runtime::composite_root
         configuration::interface::ConfigurationStore &configurationStore,
         human_machine_interface::interface::Display &display,
         actors::common::interface::SystemRestart &systemRestart,
+        ConnectivityPorts const &connectivity,
         observability::logs::LogEmitter logEmitter)
         : display_(display),
-          provisioningAO_(logEmitter),
-          systemAO_(provisioningAO_.ao, configurationStore, systemRestart, logEmitter),
+          wifiAO_(connectivity.wifi, connectivity.entropy, logEmitter),
+          provisioningAO_(
+              wifiAO_.ao, connectivity.provisioningTransport, connectivity.entropy, logEmitter),
+          cloudSyncAO_(
+              connectivity.https,
+              connectivity.codec,
+              connectivity.entropy,
+              connectivity.deviceId,
+              connectivity.defaultServerUrl,
+              logEmitter),
+          systemAO_(
+              provisioningAO_.ao,
+              wifiAO_.ao,
+              configurationStore,
+              systemRestart,
+              connectivity.entropy,
+              logEmitter),
           displayAO_(display, logEmitter)
     {
     }
@@ -21,7 +37,10 @@ namespace runtime::composite_root
             return std::unexpected(SystemOrchestratorErrorStatus::DisplayStartFailed);
         }
 
+        // SystemAO starts last: it drives the others as soon as it runs.
         displayAO_.start();
+        cloudSyncAO_.start();
+        wifiAO_.start();
         provisioningAO_.start();
         systemAO_.start();
 

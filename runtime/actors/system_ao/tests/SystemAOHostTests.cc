@@ -7,11 +7,16 @@
 #include <runtime/actors/display_ao/DisplayAO.hh>
 #include <runtime/actors/system_ao/SystemAO.hh>
 
+#include <algorithm>
 #include <array>
+#include <bit>
+#include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <deque>
 #include <iostream>
 #include <optional>
+#include <span>
 #include <string_view>
 
 namespace
@@ -153,12 +158,24 @@ namespace
         std::size_t callCount{0U};
     };
 
+    class EntropyMock final : public connectivity::interface::EntropySource
+    {
+    public:
+        std::uint32_t next() noexcept override
+        {
+            return ++value_;
+        }
+
+    private:
+        std::uint32_t value_{0U};
+    };
+
     class Fixture final
     {
     public:
         explicit Fixture(ConfigurationStoreMock &store)
             : displayAO(display),
-              systemAO(observerAO, store, restartMock)
+              systemAO(observerAO, observerAO, store, restartMock, entropyMock)
         {
             QP::QF::init();
             QP::QF::psInit(
@@ -277,6 +294,7 @@ namespace
         runtime::actors::DisplayAO displayAO;
         ObserverAO observerAO{};
         SystemRestartMock restartMock{};
+        EntropyMock entropyMock{};
         runtime::actors::SystemAO systemAO;
     };
 
@@ -291,6 +309,7 @@ namespace
         configuration.homeScreen = homeScreen;
         REQUIRE(configuration.wifi.ssid.assign("house-wifi"));
         REQUIRE(configuration.wifi.password.assign("correct-horse"));
+        configuration.deviceCredential.bytes.fill(0xA5U);
         return configuration;
     }
 } // namespace
@@ -347,6 +366,7 @@ TEST_CASE("Missing configuration waits for provisioning and activates afterwards
     REQUIRE(store.writeCount == 0U);
     REQUIRE(fixture.publishedSignalCount(Signals::CONFIG_LOADED_SIG) == 0U);
     REQUIRE(fixture.publishedSignalCount(Signals::DISPLAY_SHOW_FIRST_CONFIGURATION_SIG) == 1U);
+    REQUIRE(fixture.publishedSignalCount(Signals::CONFIGURATION_MISSING_SIG) == 1U);
     REQUIRE(fixture.display.screen == DisplayScreen::FIRST_CONFIGURATION);
 
     store.enqueueRead(validConfiguration());
@@ -656,6 +676,50 @@ TEST_CASE("ConfigurationCodec encodes, decodes, and rejects corrupted blobs", "[
     const auto truncatedResult = configuration::codec::decode(truncated);
     REQUIRE_FALSE(truncatedResult.has_value());
     REQUIRE(truncatedResult.error() == ConfigReaderError::INVALID_FORMAT);
+}
+
+TEST_CASE("ConfigurationCodec stores the server address and validates it", "[configuration][codec][unit]")
+{
+    auto original = validConfiguration();
+    REQUIRE(original.serverUrl.assign("https://my.server"));
+    const auto encoded = configuration::codec::encode(original);
+    REQUIRE(encoded.has_value());
+    const auto decoded = configuration::codec::decode(encoded.value());
+    REQUIRE(decoded.has_value());
+    REQUIRE(decoded->serverUrl == original.serverUrl);
+    REQUIRE(decoded->deviceCredential == original.deviceCredential);
+
+    REQUIRE(original.serverUrl.assign("http://my.server"));
+    REQUIRE(configuration::codec::encode(original).error() == ConfigWriterError::INVALID_ARGUMENT);
+}
+
+TEST_CASE("ConfigurationCodec migrates schema 5 records", "[configuration][codec][unit]")
+{
+    namespace codec = configuration::codec;
+
+    // Rebuild a schema 5 record: same prefix, version 5, CRC right after the password.
+    const auto original = validConfiguration(HomeScreen::sensors, ScreensaverScreen::sensors, Language::polish);
+    auto current = codec::encode(original).value();
+    current.payload.schemaVersion = codec::LEGACY_SCHEMA_VERSION_5;
+    const auto bytes = std::bit_cast<std::array<std::byte, sizeof(codec::PersistedConfigurationBlob)>>(current);
+
+    std::array<std::byte, codec::LEGACY_BLOB_SIZE_5> legacy{};
+    std::copy_n(bytes.begin(), codec::LEGACY_PAYLOAD_SIZE_5, legacy.begin());
+    const auto crc = std::bit_cast<std::array<std::byte, sizeof(std::uint32_t)>>(
+        codec::computeCrc32(std::span{legacy}.first(codec::LEGACY_PAYLOAD_SIZE_5)));
+    std::copy(crc.begin(), crc.end(), legacy.begin() + codec::LEGACY_PAYLOAD_SIZE_5);
+
+    const auto migrated = codec::decode(legacy);
+    REQUIRE(migrated.has_value());
+    REQUIRE(migrated->wifi.ssid == original.wifi.ssid);
+    REQUIRE(migrated->wifi.password == original.wifi.password);
+    REQUIRE(migrated->language == Language::polish);
+    REQUIRE(migrated->homeScreen == HomeScreen::sensors);
+    REQUIRE(migrated->serverUrl.empty());
+    REQUIRE(migrated->deviceCredential.empty());
+
+    legacy[20U] ^= std::byte{0x01U};
+    REQUIRE_FALSE(codec::decode(legacy).has_value());
 }
 
 TEST_CASE("OpenTelemetry RingSink and Logger record trace-correlated entries with drop tracking", "[observability][unit]")

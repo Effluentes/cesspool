@@ -1,0 +1,12 @@
+menu "Cesspool server"
+
+    config CESSPOOL_SERVER_URL
+        string "Default server address"
+        default ""
+        help
+            Base address used when the user leaves the server field empty during first
+            configuration, for example https://cesspool.example.com. Only https:// is accepted;
+            the device appends /api/v1/device/configuration.
+            Leave empty to build firmware that is not tied to any server.
+
+endmenu

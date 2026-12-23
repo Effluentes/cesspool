@@ -2,7 +2,7 @@
 
 Files: `runtime/actors/system_ao/include/runtime/actors/system_ao/SystemAO.hh`, `runtime/actors/system_ao/src/SystemAO.cc`.
 
-- **Subscriptions:** `CONFIG_CHANGED_SIG`, `SYSTEM_RESET_REQ_SIG`
+- **Subscriptions:** `CONFIG_CHANGED_SIG`, `SYSTEM_RESET_REQ_SIG`, `FACTORY_RESET_REQ_SIG`, `WIFI_CREDENTIALS_VERIFIED_SIG`, `PROVISIONING_DONE_SIG`, `PROVISIONING_FAILED_SIG`, `PROVISIONING_CANCELLED_SIG`
 - **Timers (`toQpTicks`, `1 tick = 1 ms`):**
   - `configLoadTimer_` — `1ms` (`CONFIG_LOAD_REQ_SIG`)
   - `retryTimer_` — `2s` in `faulted`, `200ms` in `rebooting` (`RETRY_TIMEOUT_SIG`)
@@ -48,10 +48,11 @@ stateDiagram-v2
 | `alive` | `top` | `SYSTEM_RESET_REQ_SIG` | — | `rebooting` |
 | `initializing` | `alive` | `Q_INIT_SIG` | — | `readingConfig` |
 | `readingConfig` | `initializing` | `Q_ENTRY_SIG` | arm `configLoadTimer_` (`1ms`) | — |
-| `readingConfig` | `initializing` | `CONFIG_LOAD_REQ_SIG` → OK & `!ssid.empty()` | `bus::publish<CONFIG_LOADED_SIG>` | `operational` |
+| `readingConfig` | `initializing` | `CONFIG_LOAD_REQ_SIG` → OK & `!ssid.empty()` | `bus::publish<CONFIG_LOADED_SIG>`, `bus::post<WIFI_CONNECT_REQ_SIG>` | `operational` |
 | `readingConfig` | `initializing` | `CONFIG_LOAD_REQ_SIG` → missing / invalid / empty SSID | log | `firstConfiguration` |
 | `readingConfig` | `initializing` | `CONFIG_LOAD_REQ_SIG` → `STORAGE_ERROR` | `raiseCriticalFault(0x1003, true)` | (→ `faulted`) |
-| `firstConfiguration` | `initializing` | `Q_ENTRY_SIG` | `bus::publish<DISPLAY_SHOW_FIRST_CONFIGURATION_SIG>` | — |
+| `alive` | `top` | `WIFI_CREDENTIALS_VERIFIED_SIG` | persist Wi-Fi, reply `WIFI_CREDENTIALS_STORED_SIG` or `WIFI_CREDENTIALS_STORE_FAILED_SIG` | — |
+| `firstConfiguration` | `initializing` | `Q_ENTRY_SIG` | `bus::publish<DISPLAY_SHOW_FIRST_CONFIGURATION_SIG>`, `bus::post<CONFIGURATION_MISSING_SIG>` | — |
 | `firstConfiguration` | `initializing` | `PROVISIONING_DONE_SIG` → OK | `bus::publish<CONFIG_LOADED_SIG>` | `operational` |
 | `firstConfiguration` | `initializing` | `PROVISIONING_DONE_SIG` → error | `raiseCriticalFault(0x1001/0x1003, true)` | (→ `faulted`) |
 | `firstConfiguration` | `initializing` | `PROVISIONING_FAILED/CANCELLED_SIG` | `raiseCriticalFault(0x1002, true)` | (→ `faulted`) |
@@ -59,7 +60,9 @@ stateDiagram-v2
 | `operational` | `alive` | `OPERATIONAL_STABLE_SIG` | `retryAttempts_ = 0`, `warningFaultActive_ = false` | `operational` |
 | `operational` | `alive` | `CONFIG_CHANGED_SIG` → valid & write OK | persist NVS + `bus::publish<CONFIG_LOADED_SIG>` | `operational` |
 | `operational` | `alive` | `CONFIG_CHANGED_SIG` → write fail | `raiseCriticalFault(0x1003, true)` | (→ `faulted`) |
-| `operational` | `alive` | `RECONFIGURE_REQ_SIG` | TODO stub (no-op) | `operational` |
+| `operational` | `alive` | `CONFIG_CHANGED_SIG` → unchanged | `bus::publish<CONFIG_LOADED_SIG>` without a flash write | `operational` |
+| `operational` | `alive` | `RECONFIGURE_REQ_SIG` | `bus::post<PROVISIONING_RECONFIGURE_SIG>` | `operational` |
+| `operational` | `alive` | `PROVISIONING_FAILED/CANCELLED_SIG` | `bus::post<WIFI_CONNECT_REQ_SIG>` with stored credentials | `operational` |
 | `faulted` | `top` | `Q_ENTRY_SIG` (`recoverable && retry < 3`) | arm `retryTimer_` (`2s`) | — |
 | `faulted` | `top` | `Q_ENTRY_SIG` (otherwise) | `bus::post<SYSTEM_RESET_REQ_SIG>` | (→ `rebooting`) |
 | `faulted` | `top` | `RETRY_TIMEOUT_SIG` | `++retryAttempts_` | `alive` |

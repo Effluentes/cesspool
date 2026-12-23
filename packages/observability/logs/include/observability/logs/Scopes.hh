@@ -12,4 +12,8 @@ namespace observability::logs::scopes
     inline constexpr ModuleScope PROVISIONING_AO{"ProvisioningAO", 6U};
     inline constexpr ModuleScope WIFI_AO{"WiFiAO", 7U};
     inline constexpr ModuleScope CONFIGURATION_STORE{"ConfigurationStore", 8U};
+    inline constexpr ModuleScope CLOUD_SYNC_AO{"CloudSyncAO", 9U};
+    inline constexpr ModuleScope BLE_PROVISIONING{"BleProvisioning", 10U};
+    inline constexpr ModuleScope WIFI_STATION{"WiFiStation", 11U};
+    inline constexpr ModuleScope HTTPS_CLIENT{"HttpsClient", 12U};
 } // namespace observability::logs::scopes

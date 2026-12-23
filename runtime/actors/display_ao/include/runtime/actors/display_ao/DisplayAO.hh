@@ -6,6 +6,7 @@
 #include <observability/logs/Scopes.hh>
 #include <runtime/actors/common/Signals.hh>
 #include <runtime/actors/common/ConfigurationSettingsEvt.hh>
+#include <runtime/actors/common/ConnectivityEvts.hh>
 #include <human_machine_interface/display/interface/Display.hh>
 
 namespace runtime::actors
@@ -29,6 +30,7 @@ namespace runtime::actors
         Q_STATE_DECL(error);
         Q_STATE_DECL(firstConfiguration);
         Q_STATE_DECL(operational);
+        Q_STATE_DECL(deviceClaim);
         Q_STATE_DECL(interactive);
         Q_STATE_DECL(screensaver);
         Q_STATE_DECL(menu);
@@ -52,6 +54,8 @@ namespace runtime::actors
 
         void renderScreen(human_machine_interface::interface::DisplayScreen screen, std::uint8_t selectedItem = 0U);
         void renderActiveView();
+        void renderProvisioningStatus(ProvisioningViewEvt const &status);
+        void renderDeviceClaim();
         void applyConfiguration(ConfigurationSettingsEvt const &settings) noexcept;
         void publishConfigurationUpdate();
         void publishSystemResetRequest();
@@ -77,6 +81,8 @@ namespace runtime::actors
         std::uint8_t screensaverSelection_{0U};
         std::uint8_t languageSelection_{0U};
         std::uint8_t homeScreenSelection_{2U};
+        cloud::ClaimCode claimCode_{};
+        bool claimDismissed_{false};
     };
 
 } // namespace runtime::actors

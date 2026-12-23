@@ -7,8 +7,8 @@
 1. [01. Architecture Overview, Hardware & Boot Sequence](./architecture/01_overview_and_boot.md)
 2. [02. `SystemAO` State Machine](./architecture/02_system_ao.md)
 3. [03. `DisplayAO` State Machine & HMI](./architecture/03_display_ao.md)
-4. [04. `ProvisioningAO`, `WiFiAO` & Type-Safe Event Bus](./architecture/04_provisioning_and_wifi.md)
-5. [05. Configuration Persistence (ESP32 NVS v5 & Codec)](./architecture/05_configuration_nvs.md)
+4. [04. First Configuration, `WiFiAO`, `CloudSyncAO` & Type-Safe Event Bus](./architecture/04_provisioning_and_wifi.md)
+5. [05. Configuration Persistence (ESP32 NVS v6 & Codec)](./architecture/05_configuration_nvs.md)
 6. [06. Target Architecture (Staff / Principal Embedded Blueprint)](./architecture/06_target_architecture_senior.md)
 
 ## Technical Backlog (`docs/backlog/`)

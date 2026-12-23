@@ -62,6 +62,22 @@ namespace runtime::actors
             const char *languageTitle;
             const char *homeScreenTitle;
             const char *tankLevelTitle;
+            const char *setupTitle;
+            const char *bluetoothCode;
+            const char *bluetoothUnavailable;
+            const char *retrying;
+            const char *enterWifiInApp;
+            const char *connectingWifi;
+            const char *savingSettings;
+            const char *wifiConnected;
+            const char *invalidData;
+            const char *invalidServer;
+            const char *wrongPassword;
+            const char *networkNotFound;
+            const char *connectionFailed;
+            const char *saveFailed;
+            const char *claimTitle;
+            const char *claimHint;
             std::array<const char *, 2U> mainMenuItems;
             std::array<const char *, 6U> settingsMenuItems;
             std::array<const char *, 3U> screensaverOptions;
@@ -87,6 +103,22 @@ namespace runtime::actors
                 .languageTitle = "LANGUAGE",
                 .homeScreenTitle = "HOME SCREEN",
                 .tankLevelTitle = "TANK LEVEL",
+                .setupTitle = "SETUP",
+                .bluetoothCode = "Bluetooth code:",
+                .bluetoothUnavailable = "Bluetooth error",
+                .retrying = "Retrying...",
+                .enterWifiInApp = "Enter Wi-Fi in app",
+                .connectingWifi = "Connecting Wi-Fi...",
+                .savingSettings = "Saving...",
+                .wifiConnected = "Wi-Fi connected",
+                .invalidData = "Invalid data",
+                .invalidServer = "Bad server address",
+                .wrongPassword = "Wrong password",
+                .networkNotFound = "Network not found",
+                .connectionFailed = "Connection failed",
+                .saveFailed = "Save failed",
+                .claimTitle = "ADD DEVICE",
+                .claimHint = "Code for website:",
                 .mainMenuItems = {"Sensors", "Settings"},
                 .settingsMenuItems = {"Home screen", "Language", "Screensaver", "Reset", "Factory reset", "Update"},
                 .screensaverOptions = {"Disabled", "Sensors", "Tank level"},
@@ -106,6 +138,22 @@ namespace runtime::actors
                 .languageTitle = "JEZYK",
                 .homeScreenTitle = "EKRAN GLOWNY",
                 .tankLevelTitle = "POZIOM ZBIORNIKA",
+                .setupTitle = "KONFIGURACJA",
+                .bluetoothCode = "Kod Bluetooth:",
+                .bluetoothUnavailable = "Blad Bluetooth",
+                .retrying = "Ponawianie...",
+                .enterWifiInApp = "Podaj Wi-Fi w app",
+                .connectingWifi = "Laczenie z Wi-Fi...",
+                .savingSettings = "Zapisywanie...",
+                .wifiConnected = "Polaczono z Wi-Fi",
+                .invalidData = "Bledne dane",
+                .invalidServer = "Zly adres serwera",
+                .wrongPassword = "Zle haslo",
+                .networkNotFound = "Brak takiej sieci",
+                .connectionFailed = "Blad polaczenia",
+                .saveFailed = "Blad zapisu",
+                .claimTitle = "DODAJ URZADZENIE",
+                .claimHint = "Kod na stronie:",
                 .mainMenuItems = {"Czujniki", "Ustawienia"},
                 .settingsMenuItems = {"Ekran glowny", "Jezyk", "Wygaszacz", "Resetuj", "Reset fabryczny", "Aktualizacja"},
                 .screensaverOptions = {"Wylaczony", "Czujniki", "Poziom zbiornika"},
@@ -140,7 +188,23 @@ namespace runtime::actors
                 translations.screensaverTitle,
                 translations.languageTitle,
                 translations.homeScreenTitle,
-                translations.tankLevelTitle};
+                translations.tankLevelTitle,
+                translations.setupTitle,
+                translations.bluetoothCode,
+                translations.bluetoothUnavailable,
+                translations.retrying,
+                translations.enterWifiInApp,
+                translations.connectingWifi,
+                translations.savingSettings,
+                translations.wifiConnected,
+                translations.invalidData,
+                translations.invalidServer,
+                translations.wrongPassword,
+                translations.networkNotFound,
+                translations.connectionFailed,
+                translations.saveFailed,
+                translations.claimTitle,
+                translations.claimHint};
 
             return allSet(singleTexts) &&
                    allSet(translations.mainMenuItems) &&
@@ -294,11 +358,54 @@ namespace runtime::actors
             case DisplayScreen::FIRST_CONFIGURATION:
                 content.title = PRODUCT_NAME;
                 break;
+            case DisplayScreen::DEVICE_CLAIM:
+                content.title = translations.claimTitle;
+                content.firstLine = translations.claimHint;
+                break;
             default:
                 break;
             }
 
             return content;
+        }
+
+        const char *provisioningErrorText(
+            connectivity::provisioning::ProvisioningError error,
+            LanguageTranslations const &translations) noexcept
+        {
+            using Error = connectivity::provisioning::ProvisioningError;
+
+            switch (error)
+            {
+            case Error::malformedCommand:
+            case Error::unsupportedVersion:
+            case Error::invalidSsid:
+            case Error::invalidPassword:
+                return translations.invalidData;
+            case Error::invalidServerUrl:
+                return translations.invalidServer;
+            case Error::authenticationFailed:
+                return translations.wrongPassword;
+            case Error::accessPointNotFound:
+                return translations.networkNotFound;
+            case Error::connectionFailed:
+                return translations.connectionFailed;
+            case Error::storageFailure:
+                return translations.saveFailed;
+            case Error::none:
+            case Error::busy:
+            default:
+                return nullptr;
+            }
+        }
+
+        // DisplayContent carries C strings, while FixedString is not null-terminated at capacity.
+        template <std::size_t Capacity>
+        std::array<char, Capacity + 1U> toCString(configuration::FixedString<Capacity> const &text) noexcept
+        {
+            std::array<char, Capacity + 1U> buffer{};
+            std::ranges::copy(text.view(), buffer.begin());
+            return buffer;
         }
     } // namespace
 
@@ -319,6 +426,55 @@ namespace runtime::actors
         std::uint8_t selectedItem)
     {
         display_.showScreen(screen, localizeScreen(screen, language_), selectedItem);
+    }
+
+    void DisplayAO::renderProvisioningStatus(ProvisioningViewEvt const &status)
+    {
+        using human_machine_interface::interface::DisplayScreen;
+        using Phase = connectivity::provisioning::ProvisioningPhase;
+
+        const auto &translations = translationsFor(language_);
+        const auto passkey = toCString(status.passkey);
+        human_machine_interface::interface::DisplayContent content{};
+        content.title = translations.setupTitle;
+
+        switch (status.phase)
+        {
+        case Phase::advertising:
+            content.firstLine = translations.bluetoothCode;
+            content.secondLine = passkey.data();
+            break;
+        case Phase::awaitingCredentials:
+            content.firstLine = translations.enterWifiInApp;
+            content.secondLine = provisioningErrorText(status.error, translations);
+            break;
+        case Phase::connecting:
+            content.firstLine = translations.connectingWifi;
+            break;
+        case Phase::saving:
+            content.firstLine = translations.savingSettings;
+            break;
+        case Phase::completed:
+            content.firstLine = translations.wifiConnected;
+            break;
+        case Phase::unavailable:
+        default:
+            content.firstLine = translations.bluetoothUnavailable;
+            content.secondLine = translations.retrying;
+            break;
+        }
+
+        display_.showScreen(DisplayScreen::FIRST_CONFIGURATION, content);
+    }
+
+    void DisplayAO::renderDeviceClaim()
+    {
+        using human_machine_interface::interface::DisplayScreen;
+
+        const auto code = toCString(claimCode_);
+        auto content = localizeScreen(DisplayScreen::DEVICE_CLAIM, language_);
+        content.secondLine = code.data();
+        display_.showScreen(DisplayScreen::DEVICE_CLAIM, content);
     }
 
     void DisplayAO::renderActiveView()
@@ -443,6 +599,9 @@ namespace runtime::actors
         bus::subscribe<Signals::DISPLAY_SHOW_FIRST_CONFIGURATION_SIG>(*this);
         bus::subscribe<Signals::DISPLAY_SHOW_ERROR_SIG>(*this);
         bus::subscribe<Signals::DISPLAY_SHOW_MENU_SIG>(*this);
+        bus::subscribe<Signals::DISPLAY_PROVISIONING_STATUS_SIG>(*this);
+        bus::subscribe<Signals::DISPLAY_DEVICE_CLAIM_SIG>(*this);
+        bus::subscribe<Signals::DISPLAY_DEVICE_CLAIMED_SIG>(*this);
         logger_.info("Initializing DisplayAO");
         return tran(&DisplayAO::splash);
     }
@@ -568,9 +727,83 @@ namespace runtime::actors
             return tran(&DisplayAO::menu);
         }
 
+        case Signals::DISPLAY_DEVICE_CLAIM_SIG:
+        {
+            auto const &code = Q_EVT_CAST(DeviceClaimEvt)->code;
+            if (claimDismissed_ && code == claimCode_)
+            {
+                return Q_HANDLED();
+            }
+            claimCode_ = code;
+            claimDismissed_ = false;
+            return tran(&DisplayAO::deviceClaim);
+        }
+
         default:
         {
             return super(&QP::QHsm::top);
+        }
+        }
+    }
+
+    Q_STATE_DEF(DisplayAO, deviceClaim)
+    {
+        switch (e->sig)
+        {
+        case Q_ENTRY_SIG:
+        {
+            logger_.info("State: DEVICE_CLAIM");
+            renderDeviceClaim();
+            inputTimer_.armX(INPUT_POLL_TICKS, 0U);
+            return Q_HANDLED();
+        }
+
+        case Q_EXIT_SIG:
+        {
+            inputTimer_.disarm();
+            return Q_HANDLED();
+        }
+
+        case Signals::DISPLAY_DEVICE_CLAIM_SIG:
+        {
+            // Repeated on every server poll: redraw only when the code changes.
+            auto const &code = Q_EVT_CAST(DeviceClaimEvt)->code;
+            if (code != claimCode_)
+            {
+                claimCode_ = code;
+                renderDeviceClaim();
+            }
+            return Q_HANDLED();
+        }
+
+        case Signals::DISPLAY_DEVICE_CLAIMED_SIG:
+        {
+            return tran(&DisplayAO::interactive);
+        }
+
+        case Signals::CONFIG_LOADED_SIG:
+        {
+            applyConfiguration(*Q_EVT_CAST(ConfigurationSettingsEvt));
+            renderDeviceClaim();
+            return Q_HANDLED();
+        }
+
+        case Signals::DISPLAY_INPUT_POLL_SIG:
+        {
+            using human_machine_interface::interface::DisplayInput;
+            const auto input = display_.readInput();
+            if (input == DisplayInput::BACK || input == DisplayInput::HOME || input == DisplayInput::SELECT)
+            {
+                claimDismissed_ = true;
+                return tran(&DisplayAO::interactive);
+            }
+            inputTimer_.armX(INPUT_POLL_TICKS, 0U);
+            return Q_HANDLED();
+        }
+
+        default:
+        {
+            return super(&DisplayAO::operational);
         }
         }
     }
@@ -680,6 +913,12 @@ namespace runtime::actors
         {
             logger_.info("State: FIRST_CONFIGURATION");
             renderScreen(human_machine_interface::interface::DisplayScreen::FIRST_CONFIGURATION);
+            return Q_HANDLED();
+        }
+
+        case Signals::DISPLAY_PROVISIONING_STATUS_SIG:
+        {
+            renderProvisioningStatus(*Q_EVT_CAST(ProvisioningViewEvt));
             return Q_HANDLED();
         }
 

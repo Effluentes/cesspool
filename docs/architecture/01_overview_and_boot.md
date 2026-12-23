@@ -13,7 +13,7 @@
   - `packages/observability/` — OpenTelemetry-aligned `logs` package (`Logger`, `LogRecord`, `RingSink`, `Scopes`)
   - `packages/communication/radio/transceivers/cc1101/` — CC1101 transceiver skeleton (not yet wired)
 - `platforms/esp32/` — concrete ESP-IDF hardware adapters:
-  - `platforms/esp32/configuration/configuration/` — NVS v5 `ConfigurationStore`
+  - `platforms/esp32/configuration/configuration/` — NVS v6 `ConfigurationStore`
   - `platforms/esp32/human_machine_interface/display/` — `Display` (`u8g2` SSD1306 I2C + GPIO)
   - `platforms/esp32/observability/` — `Esp32MonotonicClock` and `Esp32ConsoleSink` (`ESP_LOG*`)
 - `runtime/` — Active Objects, typed event bus (`EventBus.hh`), `TimeTicks.hh`, `SystemOrchestrator` (compile-time priority uniqueness & `ActiveObjectType` concept), `App` (two static QP event pools).

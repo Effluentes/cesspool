@@ -6,11 +6,19 @@
 #include <cstdint>
 #include <expected>
 #include <utility>
+#include <cloud/configuration_sync/Messages.hh>
+#include <cloud/configuration_sync/interface/HttpsClient.hh>
+#include <cloud/configuration_sync/interface/PayloadCodec.hh>
 #include <configuration/configuration/interface/ConfigurationStore.hh>
+#include <connectivity/provisioning/interface/EntropySource.hh>
+#include <connectivity/provisioning/interface/ProvisioningTransport.hh>
+#include <connectivity/wifi/interface/WiFi.hh>
+#include <runtime/actors/cloud_sync_ao/CloudSyncAO.hh>
 #include <runtime/actors/common/Priority.hh>
 #include <runtime/actors/display_ao/DisplayAO.hh>
 #include <runtime/actors/provisioning_ao/ProvisioningAO.hh>
 #include <runtime/actors/system_ao/SystemAO.hh>
+#include <runtime/actors/wifi_ao/WiFiAO.hh>
 #include "runtime/composite_root/system_orchestrator/SystemOrchestratorErrorStatus.hh"
 
 namespace runtime::composite_root
@@ -42,6 +50,19 @@ namespace runtime::composite_root
         }
     } // namespace detail
 
+    // Everything a new platform has to provide to join the network.
+    struct ConnectivityPorts final
+    {
+        connectivity::interface::WiFi &wifi;
+        connectivity::interface::ProvisioningTransport &provisioningTransport;
+        connectivity::interface::EntropySource &entropy;
+        cloud::interface::HttpsClient &https;
+        cloud::interface::PayloadCodec const &codec;
+        cloud::DeviceId deviceId;
+        // Used when the user leaves the server field empty; may itself be empty.
+        configuration::ServerUrl defaultServerUrl;
+    };
+
     class SystemOrchestrator final
     {
     public:
@@ -49,6 +70,7 @@ namespace runtime::composite_root
             configuration::interface::ConfigurationStore &configurationStore,
             human_machine_interface::interface::Display &display,
             actors::common::interface::SystemRestart &systemRestart,
+            ConnectivityPorts const &connectivity,
             observability::logs::LogEmitter logEmitter = {});
 
         SystemOrchestrator(SystemOrchestrator const &) = delete;
@@ -99,6 +121,8 @@ namespace runtime::composite_root
 
         static_assert(
             detail::arePrioritiesUnique<
+                actors::ActiveObjectPriority::CLOUD_SYNC_AO_PRIORITY,
+                actors::ActiveObjectPriority::NETWORK_AO_PRIORITY,
                 actors::ActiveObjectPriority::PROVISIONING_AO_PRIORITY,
                 actors::ActiveObjectPriority::SYSTEM_AO_PRIORITY,
                 actors::ActiveObjectPriority::DISPLAY_AO_PRIORITY>(),
@@ -106,11 +130,23 @@ namespace runtime::composite_root
 
         human_machine_interface::interface::Display &display_;
         ManagedActor<
+            actors::WiFiAO,
+            actors::ActiveObjectPriority::NETWORK_AO_PRIORITY,
+            8U,
+            4096U>
+            wifiAO_;
+        ManagedActor<
             actors::ProvisioningAO,
             actors::ActiveObjectPriority::PROVISIONING_AO_PRIORITY,
-            8U,
-            2048U>
+            10U,
+            4096U>
             provisioningAO_;
+        ManagedActor<
+            actors::CloudSyncAO,
+            actors::ActiveObjectPriority::CLOUD_SYNC_AO_PRIORITY,
+            8U,
+            4096U>
+            cloudSyncAO_;
         ManagedActor<
             actors::SystemAO,
             actors::ActiveObjectPriority::SYSTEM_AO_PRIORITY,

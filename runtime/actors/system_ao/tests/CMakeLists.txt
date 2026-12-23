@@ -62,6 +62,9 @@ target_include_directories(
     "${ROOT_DIR}/runtime/actors/display_ao/include"
     "${ROOT_DIR}/runtime/actors/common/include"
     "${ROOT_DIR}/packages/configuration/configuration/include"
+    "${ROOT_DIR}/packages/connectivity/wifi/include"
+    "${ROOT_DIR}/packages/connectivity/provisioning/include"
+    "${ROOT_DIR}/packages/cloud/configuration_sync/include"
     "${ROOT_DIR}/packages/human_machine_interface/display/include"
     "${ROOT_DIR}/packages/observability/logs/include")
 

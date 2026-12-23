@@ -1,6 +1,7 @@
 #pragma once
 
 #include <concepts>
+#include <cstdint>
 #include <type_traits>
 #include <utility>
 #include <qpcpp.hpp>
@@ -31,6 +32,66 @@ namespace runtime::actors::bus
     struct EventTraits<Signals::FAULT_RAISED_SIG>
     {
         using EventType = FaultRaisedEvt;
+    };
+
+    template <>
+    struct EventTraits<Signals::WIFI_CONNECT_REQ_SIG>
+    {
+        using EventType = WifiConnectEvt;
+    };
+
+    template <>
+    struct EventTraits<Signals::WIFI_CREDENTIALS_VERIFIED_SIG>
+    {
+        using EventType = ProvisionedNetworkEvt;
+    };
+
+    template <>
+    struct EventTraits<Signals::SERVER_SELECTED_SIG>
+    {
+        using EventType = ServerSelectedEvt;
+    };
+
+    template <>
+    struct EventTraits<Signals::WIFI_LINK_LOST_SIG>
+    {
+        using EventType = WifiLinkLostEvt;
+    };
+
+    template <>
+    struct EventTraits<Signals::WIFI_VERIFICATION_RESULT_SIG>
+    {
+        using EventType = WifiVerificationEvt;
+    };
+
+    template <>
+    struct EventTraits<Signals::PROVISIONING_COMMAND_SIG>
+    {
+        using EventType = ProvisioningCommandEvt;
+    };
+
+    template <>
+    struct EventTraits<Signals::PROVISIONING_COMMAND_REJECTED_SIG>
+    {
+        using EventType = ProvisioningRejectedEvt;
+    };
+
+    template <>
+    struct EventTraits<Signals::DISPLAY_PROVISIONING_STATUS_SIG>
+    {
+        using EventType = ProvisioningViewEvt;
+    };
+
+    template <>
+    struct EventTraits<Signals::CLOUD_RESPONSE_SIG>
+    {
+        using EventType = CloudResponseEvt;
+    };
+
+    template <>
+    struct EventTraits<Signals::DISPLAY_DEVICE_CLAIM_SIG>
+    {
+        using EventType = DeviceClaimEvt;
     };
 
     template <Signals Sig>
@@ -74,6 +135,43 @@ namespace runtime::actors::bus
         auto *const evt = Q_NEW(Evt, std::to_underlying(Sig));
         std::forward<Initializer>(init)(*evt);
         target.POST(evt, sender);
+    }
+
+    // Non-asserting variants for events that originate outside the actor system (radio and
+    // network callbacks). Under overload the event is dropped, so a remote peer cannot
+    // trigger a queue or pool assertion; receivers must recover through their own timeouts.
+    // `margin` is the number of queue slots and pool blocks that must stay free.
+    template <Signals Sig>
+    requires std::same_as<EventTypeFor<Sig>, QP::QEvt>
+    [[nodiscard]] inline bool tryPost(
+        QP::QActive &target,
+        [[maybe_unused]] void const *sender,
+        std::uint_fast16_t margin) noexcept
+    {
+        QP::QEvt *evt = nullptr;
+        Q_NEW_X(evt, QP::QEvt, margin, std::to_underlying(Sig));
+        return evt != nullptr && target.POST_X(evt, margin, sender);
+    }
+
+    template <Signals Sig, typename Initializer>
+    requires(!std::same_as<EventTypeFor<Sig>, QP::QEvt>) &&
+            std::invocable<Initializer, EventTypeFor<Sig> &>
+    [[nodiscard]] inline bool tryPost(
+        QP::QActive &target,
+        [[maybe_unused]] void const *sender,
+        std::uint_fast16_t margin,
+        Initializer &&init) noexcept
+    {
+        using Evt = EventTypeFor<Sig>;
+        static_assert(sizeof(Evt) <= sizeof(LargestEvt), "Event exceeds LargestEvt pool size");
+        Evt *evt = nullptr;
+        Q_NEW_X(evt, Evt, margin, std::to_underlying(Sig));
+        if (evt == nullptr)
+        {
+            return false;
+        }
+        std::forward<Initializer>(init)(*evt);
+        return target.POST_X(evt, margin, sender);
     }
 
     template <Signals Sig>
