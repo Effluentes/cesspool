@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-namespace human_machine_interface
+namespace human_machine_interface::input
 {
     // Turns periodic samples of a mechanical button into one report per press. A new level counts
     // after STABLE_SAMPLES further equal samples, about 30 ms when sampled every 10 ms.
@@ -37,4 +37,4 @@ namespace human_machine_interface
         bool candidateDown_{false};
         std::uint8_t equalSamples_{0U};
     };
-} // namespace human_machine_interface
+} // namespace human_machine_interface::input

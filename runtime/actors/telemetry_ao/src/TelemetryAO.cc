@@ -1,6 +1,6 @@
 #include <runtime/actors/telemetry_ao/TelemetryAO.hh>
 
-#include <runtime/actors/common/TimeTicks.hh>
+#include <runtime/actors/messaging/TimeTicks.hh>
 
 namespace runtime::actors
 {

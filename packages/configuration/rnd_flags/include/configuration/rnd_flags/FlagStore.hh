@@ -9,7 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace configuration::rnd
+namespace configuration::rnd_flags
 {
     // Current flag values. Overrides live in RAM only and expire on the device itself, so a
     // forgotten override ends even without a server.
@@ -141,4 +141,4 @@ namespace configuration::rnd
 
         std::array<Entry, SIZE> entries_{};
     };
-} // namespace configuration::rnd
+} // namespace configuration::rnd_flags

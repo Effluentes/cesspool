@@ -74,7 +74,7 @@ private. No workflow or artifact store is configured by this script.
   checksums. On the next run add `--baseline /archive/previous/manifest.json`
   after verifying the previous bundle. Compare like-for-like SDK, flags, board
   and signing scheme. `delta_bytes` is candidate minus baseline for signed
-  flash, static DRAM and IRAM. Review increases explicitly. No measurements or
+  flash and static RAM. Review increases explicitly. No measurements or
   RAM thresholds are assumed; static layout cannot establish heap or stack
   headroom. Record those separately under representative hardware load.
 - Archive the bundle, CI run identifier, review decision and signing provenance

@@ -22,3 +22,6 @@ Each significant architectural decision has its own file following `adr_NNN_shor
 | [ADR-016](./adr_016_layer_rules_and_input_port.md) | Checked Layer Rules, Presentation Package and Separate Input Port | Accepted | 2026-12-23 |
 | [ADR-017](./adr_017_foundation_and_responsibilities.md) | Foundation Package, One Preferences Type and Naming Rules | Accepted | 2026-12-23 |
 | [ADR-018](./adr_018_telemetry_lab_and_radio_v1.md) | Deterministic Telemetry Lab and Authenticated Radio v1 | Accepted | 2026-12-23 |
+| [ADR-019](./adr_019_module_names.md) | Module Names Describe Their Content | Accepted | 2026-12-23 |
+| [ADR-020](./adr_020_pins_in_yaml.md) | Board Pins Are Defined in `rnd_flags.yaml` | Accepted | 2026-12-23 |
+| [ADR-021](./adr_021_esp32c3_master.md) | The Master Runs on an ESP32-C3 | Accepted | 2026-12-23 |

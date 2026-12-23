@@ -3,15 +3,14 @@
 #include <cstdint>
 #include <expected>
 
-namespace human_machine_interface::interface
+namespace human_machine_interface::input::interface
 {
     enum class InputEvent : std::uint8_t
     {
         next,
         previous,
         select,
-        back,
-        home
+        back
     };
 
     enum class InputError : std::uint8_t
@@ -38,4 +37,4 @@ namespace human_machine_interface::interface
         virtual void setListener(InputListener &listener) noexcept = 0;
         [[nodiscard]] virtual std::expected<void, InputError> start() noexcept = 0;
     };
-} // namespace human_machine_interface::interface
+} // namespace human_machine_interface::input::interface

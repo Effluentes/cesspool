@@ -7,10 +7,19 @@ namespace esp32::human_machine_interface
 {
     namespace
     {
-        using ::human_machine_interface::interface::InputEvent;
+        using ::human_machine_interface::input::interface::InputEvent;
 
-        constexpr gpio_num_t ENCODER_CLOCK_PIN = GPIO_NUM_16;
-        constexpr gpio_num_t ENCODER_DATA_PIN = GPIO_NUM_17;
+        using board::ENCODER_CLOCK_PIN;
+        using board::ENCODER_DATA_PIN;
+
+        // Pins that can only be inputs have no pull-up resistor either.
+        static_assert(
+            GPIO_IS_VALID_OUTPUT_GPIO(ENCODER_CLOCK_PIN) && GPIO_IS_VALID_OUTPUT_GPIO(ENCODER_DATA_PIN) &&
+                GPIO_IS_VALID_OUTPUT_GPIO(board::ENCODER_BUTTON_PIN) &&
+                GPIO_IS_VALID_OUTPUT_GPIO(board::BUTTONS_CONFIRM_PIN) &&
+                GPIO_IS_VALID_OUTPUT_GPIO(board::BUTTONS_BACK_PIN),
+            "rnd_flags.yaml: encoder and buttons need pins with a pull-up resistor");
+
         constexpr std::uint64_t SAMPLE_PERIOD_US = 10'000U;
 
         [[nodiscard]] esp_err_t configureInputs(std::uint64_t pins, gpio_int_type_t interrupt) noexcept
@@ -30,7 +39,7 @@ namespace esp32::human_machine_interface
         }
     } // namespace
 
-    void EncoderAndButtons::setListener(::human_machine_interface::interface::InputListener &listener) noexcept
+    void EncoderAndButtons::setListener(::human_machine_interface::input::interface::InputListener &listener) noexcept
     {
         listener_ = &listener;
     }

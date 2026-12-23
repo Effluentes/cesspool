@@ -1,12 +1,12 @@
 #pragma once
 
-#include <configuration/configuration/interface/ConfigurationStore.hh>
-#include <device/lifecycle/interface/SystemRestart.hh>
+#include <configuration/settings/interface/ConfigurationStore.hh>
+#include <device/restart/interface/SystemRestart.hh>
 #include <observability/logs/Logger.hh>
 #include <observability/logs/Scopes.hh>
-#include <runtime/actors/common/Events.hh>
-#include <runtime/actors/common/ProgressSignal.hh>
-#include <runtime/actors/common/Signals.hh>
+#include <runtime/actors/messaging/Events.hh>
+#include <runtime/actors/messaging/ProgressSignal.hh>
+#include <runtime/actors/messaging/Signals.hh>
 #include <security/entropy/interface/EntropySource.hh>
 
 #include <cstdint>
@@ -21,9 +21,9 @@ namespace runtime::actors
         SystemAO(
             QP::QActive &provisioningAO,
             QP::QActive &networkAO,
-            configuration::interface::ConfigurationStore &configStore,
-            device::interface::SystemRestart &systemRestart,
-            security::interface::EntropySource &entropy,
+            configuration::settings::interface::ConfigurationStore &configStore,
+            device::restart::interface::SystemRestart &systemRestart,
+            security::entropy::interface::EntropySource &entropy,
             observability::logs::LogEmitter logEmitter = {}) noexcept;
 
         SystemAO(SystemAO const &) = delete;
@@ -61,16 +61,16 @@ namespace runtime::actors
 
         QP::QActive &provisioningAO_;
         QP::QActive &networkAO_;
-        configuration::interface::ConfigurationStore &configStore_;
-        device::interface::SystemRestart &systemRestart_;
-        security::interface::EntropySource &entropy_;
+        configuration::settings::interface::ConfigurationStore &configStore_;
+        device::restart::interface::SystemRestart &systemRestart_;
+        security::entropy::interface::EntropySource &entropy_;
         observability::logs::Logger logger_;
         QP::QTimeEvt retryTimer_;
         QP::QTimeEvt operationalStableTimer_;
         QP::QTimeEvt configLoadTimer_;
         ProgressSignal progress_{*this};
 
-        configuration::Configuration activeConfiguration_{};
+        configuration::settings::Configuration activeConfiguration_{};
         FaultCode faultCode_{FaultCode::unknown};
         std::uint8_t retryAttempts_{0U};
         bool faultRecoverable_{false};

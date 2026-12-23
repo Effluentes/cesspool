@@ -3,7 +3,7 @@
 #include <array>
 #include <cstddef>
 
-namespace foundation
+namespace foundation::core
 {
     // Compile-time check, for example that no pin is used twice.
     template <typename T, std::size_t N>
@@ -21,4 +21,4 @@ namespace foundation
         }
         return true;
     }
-} // namespace foundation
+} // namespace foundation::core

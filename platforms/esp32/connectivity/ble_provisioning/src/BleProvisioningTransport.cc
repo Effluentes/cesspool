@@ -58,7 +58,7 @@ namespace esp32::connectivity
     // --- Port, called by ProvisioningAO -----------------------------------------------------
 
     void BleProvisioningTransport::setListener(
-        ::connectivity::interface::ProvisioningTransportListener &listener) noexcept
+        ::connectivity::provisioning::interface::ProvisioningTransportListener &listener) noexcept
     {
         listener_ = &listener;
     }

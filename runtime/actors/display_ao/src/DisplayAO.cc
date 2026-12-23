@@ -2,8 +2,8 @@
 
 #include <human_machine_interface/presentation/Menu.hh>
 #include <human_machine_interface/presentation/ScreenContent.hh>
-#include <runtime/actors/common/EventBus.hh>
-#include <runtime/actors/common/TimeTicks.hh>
+#include <runtime/actors/messaging/EventBus.hh>
+#include <runtime/actors/messaging/TimeTicks.hh>
 
 #include <algorithm>
 #include <array>
@@ -17,8 +17,8 @@ namespace runtime::actors
     {
         using namespace std::chrono_literals;
         namespace presentation = human_machine_interface::presentation;
-        using human_machine_interface::interface::DisplayScreen;
-        using human_machine_interface::interface::InputEvent;
+        using human_machine_interface::display::interface::DisplayScreen;
+        using human_machine_interface::input::interface::InputEvent;
 
         constexpr QP::QTimeEvtCtr TRANSITION_SCREEN_TICKS = toQpTicks(3s);
         constexpr QP::QTimeEvtCtr SCREENSAVER_TIMEOUT_TICKS = toQpTicks(1min);
@@ -28,7 +28,7 @@ namespace runtime::actors
 
         // DisplayContent carries C strings, while FixedString is not null-terminated at capacity.
         template <std::size_t Capacity>
-        std::array<char, Capacity + 1U> toCString(foundation::FixedString<Capacity> const &text) noexcept
+        std::array<char, Capacity + 1U> toCString(foundation::core::FixedString<Capacity> const &text) noexcept
         {
             std::array<char, Capacity + 1U> buffer{};
             std::ranges::copy(text.view(), buffer.begin());
@@ -39,13 +39,13 @@ namespace runtime::actors
         template <typename Setting>
         std::uint8_t menuIndex(Setting value) noexcept
         {
-            return configuration::isValid(value) ? std::to_underlying(value) : std::uint8_t{0U};
+            return configuration::settings::isValid(value) ? std::to_underlying(value) : std::uint8_t{0U};
         }
     } // namespace
 
     DisplayAO::DisplayAO(
-        human_machine_interface::interface::Display &display,
-        human_machine_interface::interface::InputDevice &input,
+        human_machine_interface::display::interface::Display &display,
+        human_machine_interface::input::interface::InputDevice &input,
         observability::logs::LogEmitter logEmitter) noexcept
         : QP::QActive(Q_STATE_CAST(&DisplayAO::initial)),
           display_(display),
@@ -166,8 +166,6 @@ namespace runtime::actors
             return std::nullopt;
         case InputEvent::back:
             return tran(&DisplayAO::settings);
-        case InputEvent::home:
-            return transitionToHomeScreen();
         case InputEvent::next:
         case InputEvent::previous:
         default:
@@ -178,7 +176,7 @@ namespace runtime::actors
 
     QP::QState DisplayAO::transitionToHomeScreen()
     {
-        if (preferences_.homeScreen == configuration::HomeScreen::mainMenu)
+        if (preferences_.homeScreen == configuration::settings::HomeScreen::mainMenu)
         {
             return tran(&DisplayAO::menu);
         }
@@ -586,7 +584,8 @@ namespace runtime::actors
                            ? tran(&DisplayAO::sensors)
                            : tran(&DisplayAO::settings);
             }
-            if (input == InputEvent::home && preferences_.homeScreen != configuration::HomeScreen::mainMenu)
+            // BACK leads from any page to the main menu and from there to the home screen.
+            if (input == InputEvent::back && preferences_.homeScreen != configuration::settings::HomeScreen::mainMenu)
             {
                 return tran(&DisplayAO::home);
             }
@@ -613,14 +612,9 @@ namespace runtime::actors
 
         case Signals::DISPLAY_INPUT_SIG:
         {
-            const auto input = acceptInput(*e);
-            if (input == InputEvent::back)
+            if (acceptInput(*e) == InputEvent::back)
             {
                 return tran(&DisplayAO::menu);
-            }
-            if (input == InputEvent::home)
-            {
-                return transitionToHomeScreen();
             }
             return Q_HANDLED();
         }
@@ -650,10 +644,6 @@ namespace runtime::actors
             if (input == InputEvent::back)
             {
                 return tran(&DisplayAO::menu);
-            }
-            if (input == InputEvent::home)
-            {
-                return transitionToHomeScreen();
             }
             if (input != InputEvent::select)
             {
@@ -709,7 +699,7 @@ namespace runtime::actors
                 return *result;
             }
             preferences_.screensaverScreen =
-                static_cast<configuration::ScreensaverScreen>(screensaverSelection_);
+                static_cast<configuration::settings::ScreensaverScreen>(screensaverSelection_);
             publishPreferences();
             resetScreensaverTimer();
             return tran(&DisplayAO::settings);
@@ -741,7 +731,7 @@ namespace runtime::actors
             {
                 return *result;
             }
-            if (const auto selected = static_cast<configuration::Language>(languageSelection_);
+            if (const auto selected = static_cast<configuration::settings::Language>(languageSelection_);
                 selected != preferences_.language)
             {
                 preferences_.language = selected;
@@ -776,7 +766,7 @@ namespace runtime::actors
             {
                 return *result;
             }
-            preferences_.homeScreen = static_cast<configuration::HomeScreen>(homeScreenSelection_);
+            preferences_.homeScreen = static_cast<configuration::settings::HomeScreen>(homeScreenSelection_);
             publishPreferences();
             return tran(&DisplayAO::settings);
         }

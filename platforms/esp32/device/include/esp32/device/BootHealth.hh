@@ -19,7 +19,7 @@ namespace esp32::device
         void startupFailed() noexcept { fault_.store(true); }
 
 #ifdef CESSPOOL_BENCH_OTA
-        void homePressed() noexcept { homePresses_.fetch_add(1U); }
+        void backPressed() noexcept { backPresses_.fetch_add(1U); }
 #endif
 
     private:
@@ -36,7 +36,7 @@ namespace esp32::device
         std::atomic<bool> homeReady_{false};
         std::atomic<bool> fault_{false};
 #ifdef CESSPOOL_BENCH_OTA
-        std::atomic<std::uint32_t> homePresses_{0U};
+        std::atomic<std::uint32_t> backPresses_{0U};
 #endif
     };
 } // namespace esp32::device

@@ -40,17 +40,15 @@ stateDiagram-v2
 
             menu --> sensors : SELECT [0: Sensors]
             menu --> settings : SELECT [1: Settings]
-            menu --> home : HOME [homeScreen != mainMenu]
+            menu --> home : BACK [homeScreen != mainMenu]
 
-            sensors --> menu : BACK / HOME(mainMenu)
-            sensors --> home : HOME [homeScreen != mainMenu]
+            sensors --> menu : BACK
 
             settings --> homeScreenSettings : SELECT [0: Home screen]
             settings --> languageSettings : SELECT [1: Language]
             settings --> screensaverSettings : SELECT [2: Screensaver]
             settings --> settings : SELECT [3: Reset] / publish SYSTEM_RESET_REQ_SIG
-            settings --> menu : BACK / HOME(mainMenu)
-            settings --> home : HOME [homeScreen != mainMenu]
+            settings --> menu : BACK
 
             homeScreenSettings --> settings : SELECT / publish CONFIG_CHANGED_SIG or BACK
             languageSettings --> settings : SELECT / publish CONFIG_CHANGED_SIG or BACK
@@ -64,7 +62,7 @@ stateDiagram-v2
     }
 
     operational --> deviceClaim : DISPLAY_DEVICE_CLAIM_SIG [code not dismissed]
-    deviceClaim --> operational : DISPLAY_DEVICE_CLAIMED_SIG or BACK / HOME / SELECT
+    deviceClaim --> operational : DISPLAY_DEVICE_CLAIMED_SIG or BACK / SELECT
     operational --> error : DISPLAY_SHOW_ERROR_SIG
     operational --> firstConfiguration : DISPLAY_SHOW_FIRST_CONFIGURATION_SIG
 ```

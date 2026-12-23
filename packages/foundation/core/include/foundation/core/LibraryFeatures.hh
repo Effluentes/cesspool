@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <version>
 
-namespace foundation
+namespace foundation::core
 {
     // Report library support separately for the host and the firmware compiler.
     struct LibraryFeatures
@@ -35,4 +35,4 @@ namespace foundation
 #endif
         return result;
     }();
-} // namespace foundation
+} // namespace foundation::core

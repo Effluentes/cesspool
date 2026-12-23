@@ -1,1 +1,1 @@
-add_subdirectory(configuration_sync)
+add_subdirectory(device_api)

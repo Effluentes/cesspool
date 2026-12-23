@@ -87,9 +87,9 @@ TEST_CASE("Provisioning command has a fixed wire layout", "[provisioning][codec]
 TEST_CASE("Provisioning command of maximum size fits the frame", "[provisioning][codec][unit]")
 {
     std::string url{"https://"};
-    url.resize(configuration::MAX_SERVER_URL_LENGTH, 'a');
-    const std::string ssid(configuration::MAX_WIFI_SSID_LENGTH, 's');
-    const std::string key(configuration::MAX_WIFI_PASSWORD_LENGTH, 'f');
+    url.resize(configuration::settings::MAX_SERVER_URL_LENGTH, 'a');
+    const std::string ssid(configuration::settings::MAX_WIFI_SSID_LENGTH, 's');
+    const std::string key(configuration::settings::MAX_WIFI_PASSWORD_LENGTH, 'f');
 
     REQUIRE(encode(ssid, key, url).size() == provisioning::MAX_COMMAND_SIZE);
     const auto decoded = roundTrip(ssid, key, url);
@@ -168,11 +168,11 @@ TEST_CASE("Provisioning command validates the network name", "[provisioning][cod
 
     // One character more than a network name may have; the frame itself is consistent.
     std::vector<std::byte> frame(
-        provisioning::COMMAND_HEADER_SIZE + configuration::MAX_WIFI_SSID_LENGTH + 1U, std::byte{'a'});
+        provisioning::COMMAND_HEADER_SIZE + configuration::settings::MAX_WIFI_SSID_LENGTH + 1U, std::byte{'a'});
     frame[0U] = std::byte{provisioning::PROTOCOL_VERSION};
     frame[1U] = std::byte{1U};
     frame[2U] = std::byte{0U};
-    frame[3U] = static_cast<std::byte>(configuration::MAX_WIFI_SSID_LENGTH + 1U);
+    frame[3U] = static_cast<std::byte>(configuration::settings::MAX_WIFI_SSID_LENGTH + 1U);
     frame[4U] = std::byte{0U};
     frame[5U] = std::byte{0U};
     requireError(frame, ProvisioningError::invalidSsid);

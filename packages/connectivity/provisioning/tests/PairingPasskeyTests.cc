@@ -11,7 +11,7 @@ namespace
 {
     using connectivity::provisioning::PairingPasskey;
 
-    class ScriptedEntropy final : public security::interface::EntropySource
+    class ScriptedEntropy final : public security::entropy::interface::EntropySource
     {
     public:
         ScriptedEntropy(std::initializer_list<std::uint32_t> samples) : samples_{samples} {}

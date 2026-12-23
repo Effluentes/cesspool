@@ -6,7 +6,7 @@
 #include <span>
 #include <string_view>
 
-namespace configuration::rnd
+namespace configuration::rnd_flags
 {
     // One flag from rnd_flags.yaml. Values are the numbers used on the wire.
     struct FlagDefinition
@@ -22,4 +22,4 @@ namespace configuration::rnd
             return std::ranges::find(allowedValues, value) != allowedValues.end();
         }
     };
-} // namespace configuration::rnd
+} // namespace configuration::rnd_flags

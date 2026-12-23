@@ -105,12 +105,12 @@ namespace esp32::device
             return;
         }
 #ifdef CESSPOOL_BENCH_OTA
-        const auto baseline = homePresses_.load();
-        logger_.warn("BENCH OTA armed: press HOME three times within 60 seconds");
+        const auto baseline = backPresses_.load();
+        logger_.warn("BENCH OTA armed: press BACK three times within 60 seconds");
         const auto start = xTaskGetTickCount();
         while (xTaskGetTickCount() - start < pdMS_TO_TICKS(60'000U) && !fault_.load())
         {
-            if (homePresses_.load() - baseline >= 3U)
+            if (backPresses_.load() - baseline >= 3U)
             {
                 if (selectedRunningState() == ESP_OTA_IMG_VALID)
                 {

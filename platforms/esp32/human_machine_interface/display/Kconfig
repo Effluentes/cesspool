@@ -1,0 +1,12 @@
+menu "Cesspool display"
+
+    config CESSPOOL_DISPLAY_SH1106
+        bool "The display controller is an SH1106"
+        default n if CESSPOOL_SIMULATOR
+        default y
+        help
+            Usual for 1.3 inch displays. Switch it off for an SSD1306, usual for 0.96 inch displays
+            and the only one of the two in Wokwi. With the wrong choice the picture is shifted by
+            two columns and has noise at the edge.
+
+endmenu

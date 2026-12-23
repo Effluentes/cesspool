@@ -9,9 +9,6 @@ namespace esp32::measurement
     class Ultrasonic final
     {
     public:
-        static constexpr int TRIGGER_PIN = 25;
-        static constexpr int ECHO_PIN = 34;
-
         [[nodiscard]] bool init() const noexcept;
         [[nodiscard]] std::optional<std::uint32_t> measure() noexcept;
 

@@ -4,7 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace human_machine_interface
+namespace human_machine_interface::input
 {
     // Decodes a rotary encoder with two outputs that are both high at rest, such as KY-040.
     // One mechanical step runs through four changes; clockwise, the clock falls first. Contact
@@ -55,4 +55,4 @@ namespace human_machine_interface
         std::uint8_t state_{REST};
         std::int8_t position_{0};
     };
-} // namespace human_machine_interface
+} // namespace human_machine_interface::input

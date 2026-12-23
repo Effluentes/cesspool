@@ -2,7 +2,7 @@ idf_component_register(
   SRCS src/CrashRecord.cc src/HardwareAddress.cc src/SystemRestart.cc
   INCLUDE_DIRS include
   PRIV_REQUIRES app_update esp_http_client esp_hw_support esp_system freertos mbedtls)
-target_link_libraries(${COMPONENT_LIB} PUBLIC device::lifecycle observability::logs)
+target_link_libraries(${COMPONENT_LIB} PUBLIC device::restart observability::logs)
 
 # IDF 6.1.1 uses ROLLBACK_ENABLE. Newer 6.x also has a pre-app_main auto-confirm mode.
 set(boot_health_enabled FALSE)

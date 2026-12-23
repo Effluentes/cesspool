@@ -1,5 +1,5 @@
 #include <foundation/core/SpscQueue.hh>
-#include <runtime/composite_root/telemetry_app/TelemetryApp.hh>
+#include <runtime/application/telemetry_app/TelemetryApp.hh>
 
 #include <algorithm>
 #include <array>
@@ -59,10 +59,10 @@ namespace
 int main()
 {
     Sink sink;
-    runtime::composite_root::TelemetryApp app{sink};
+    runtime::application::TelemetryApp app{sink};
     app.run();
     QP::QActive &actor = app.actor();
-    foundation::SpscQueue<Reading, 8U> queue;
+    foundation::core::SpscQueue<Reading, 8U> queue;
     std::cout << "SPSC bytes=" << sizeof(queue) << " QP medium block bytes=" << sizeof(runtime::actors::LargestEvt)
               << " QP queue storage bytes=" << 8U * sizeof(QP::QEvt const *) << '\n';
     for (auto burst : {1U, 8U, 16U})

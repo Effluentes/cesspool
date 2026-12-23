@@ -1,5 +1,5 @@
 #include <foundation/core/LibraryFeatures.hh>
-#include <monitoring/level/BenchText.hh>
+#include <monitoring/bench/BenchText.hh>
 #include <posix/BenchSerial.hh>
 
 #include <array>
@@ -12,6 +12,7 @@
 namespace
 {
     using namespace monitoring::level;
+    namespace bench = monitoring::bench;
 
     class Master final
     {
@@ -131,7 +132,7 @@ int main(int argc, char **argv)
 {
     if (argc == 2 && std::string_view{argv[1]} == "--features")
     {
-        auto const &features = foundation::LIBRARY_FEATURES;
+        auto const &features = foundation::core::LIBRARY_FEATURES;
         std::cout << "expected=" << features.expected << " mdspan=" << features.mdspan
                   << " inplace_vector=" << features.inplaceVector << " start_lifetime_as=" << features.startLifetime
                   << " reflection=" << features.reflection << '\n';

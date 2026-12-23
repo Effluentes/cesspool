@@ -19,10 +19,10 @@ namespace esp32::connectivity
     // Station-mode adapter for esp_wifi. Credentials stay in RAM; only SystemAO persists them.
     // The driver disconnects asynchronously, so replacing a network waits for the disconnect
     // event before the new connection starts, and that event is not reported to the listener.
-    class WiFiStation final : public ::connectivity::interface::WiFi
+    class WiFiStation final : public ::connectivity::wifi::interface::WiFi
     {
     public:
-        using Error = ::connectivity::interface::WiFiError;
+        using Error = ::connectivity::wifi::interface::WiFiError;
 
         explicit WiFiStation(::observability::logs::LogEmitter logEmitter = {}) noexcept
             : logger_(::observability::logs::scopes::WIFI_STATION, logEmitter)
@@ -32,7 +32,7 @@ namespace esp32::connectivity
         WiFiStation(WiFiStation const &) = delete;
         WiFiStation &operator=(WiFiStation const &) = delete;
 
-        void setListener(::connectivity::interface::WiFiListener &listener) noexcept override;
+        void setListener(::connectivity::wifi::interface::WiFiListener &listener) noexcept override;
         // The first call initializes the driver and may take a few hundred milliseconds.
         std::expected<void, Error> start() override;
         std::expected<void, Error> stop() override;
@@ -65,7 +65,7 @@ namespace esp32::connectivity
         void onDriverLostIp() noexcept;
 
         ::observability::logs::Logger logger_;
-        ::connectivity::interface::WiFiListener *listener_{nullptr};
+        ::connectivity::wifi::interface::WiFiListener *listener_{nullptr};
         esp_netif_t *netif_{nullptr};
         bool driverInitialized_{false};
         bool handlersRegistered_{false};

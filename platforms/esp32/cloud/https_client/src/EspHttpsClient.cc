@@ -66,13 +66,13 @@ namespace esp32::cloud
     {
     }
 
-    void EspHttpsClient::setListener(::cloud::interface::HttpsListener &listener) noexcept
+    void EspHttpsClient::setListener(::cloud::device_api::interface::HttpsListener &listener) noexcept
     {
         listener_ = &listener;
     }
 
     std::expected<void, EspHttpsClient::Error> EspHttpsClient::post(
-        ::cloud::interface::HttpsRequest const &request) noexcept
+        ::cloud::device_api::interface::HttpsRequest const &request) noexcept
     {
         // Defense in depth: esp_http_client would silently accept plain http://.
         if (!request.url.starts_with("https://"))
@@ -166,7 +166,7 @@ namespace esp32::cloud
         }
     }
 
-    std::expected<::cloud::interface::HttpsResponse, EspHttpsClient::Error> EspHttpsClient::exchange() noexcept
+    std::expected<::cloud::device_api::interface::HttpsResponse, EspHttpsClient::Error> EspHttpsClient::exchange() noexcept
     {
         responseContentType_.front() = '\0';
 
@@ -236,7 +236,7 @@ namespace esp32::cloud
         // Media type parameters such as "; charset=utf-8" are irrelevant for codec selection.
         std::string_view contentType{responseContentType_.data()};
         contentType = contentType.substr(0U, contentType.find_first_of("; "));
-        return ::cloud::interface::HttpsResponse{
+        return ::cloud::device_api::interface::HttpsResponse{
             .status = static_cast<std::uint16_t>(esp_http_client_get_status_code(client.get())),
             .contentType = contentType,
             .body = std::span{responseBody_}.first(received)};

@@ -7,7 +7,7 @@ namespace
     using namespace monitoring::radio;
     using namespace std::chrono_literals;
 
-    struct ScriptedEntropy final : security::interface::EntropySource
+    struct ScriptedEntropy final : security::entropy::interface::EntropySource
     {
         std::uint32_t value{0x01020304U};
         std::uint32_t next() noexcept override { return value++; }

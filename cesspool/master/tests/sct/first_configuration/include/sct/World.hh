@@ -1,13 +1,13 @@
 #pragma once
 
-#include <cloud/configuration_sync/BinaryPayloadCodec.hh>
+#include <cloud/device_api/BinaryPayloadCodec.hh>
 #include <observability/logs/CaptureSink.hh>
 #include <observability/logs/Emitter.hh>
 #include <observability/logs/LevelControl.hh>
-#include <runtime/actors/common/Priority.hh>
-#include <runtime/actors/common/Signals.hh>
-#include <runtime/composite_root/app/App.hh>
-#include <runtime/composite_root/system_orchestrator/SystemOrchestrator.hh>
+#include <runtime/actors/messaging/Priority.hh>
+#include <runtime/actors/messaging/Signals.hh>
+#include <runtime/application/app/App.hh>
+#include <runtime/application/system_orchestrator/SystemOrchestrator.hh>
 #include <sct/VirtualClock.hh>
 #include <sct/VirtualDevices.hh>
 
@@ -60,7 +60,7 @@ namespace sct
     {
     public:
         explicit World(
-            std::optional<configuration::Configuration> storedConfiguration = std::nullopt,
+            std::optional<configuration::settings::Configuration> storedConfiguration = std::nullopt,
             observability::logs::LogEmitter logEmitter = {},
             std::string_view defaultServerUrl = DEFAULT_SERVER_URL)
             : wifi{clock},
@@ -73,7 +73,7 @@ namespace sct
                   display,
                   input,
                   restart,
-                  runtime::composite_root::ConnectivityPorts{
+                  runtime::application::ConnectivityPorts{
                       .wifi = wifi,
                       .provisioningTransport = phone,
                       .entropy = entropy_,
@@ -154,16 +154,16 @@ namespace sct
         static constexpr std::string_view DEFAULT_SERVER_URL = "https://default.example";
 
     private:
-        [[nodiscard]] static cloud::DeviceId makeDeviceId()
+        [[nodiscard]] static device::identity::DeviceId makeDeviceId()
         {
-            cloud::DeviceId id{};
+            device::identity::DeviceId id{};
             (void)id.assign(DEVICE_ID);
             return id;
         }
 
-        [[nodiscard]] static configuration::ServerUrl makeServerUrl(std::string_view text)
+        [[nodiscard]] static configuration::settings::ServerUrl makeServerUrl(std::string_view text)
         {
-            configuration::ServerUrl url{};
+            configuration::settings::ServerUrl url{};
             (void)url.assign(text);
             return url;
         }
@@ -204,14 +204,14 @@ namespace sct
         }
 
         VirtualEntropy entropy_{};
-        cloud::BinaryPayloadCodec codec_{};
+        cloud::device_api::BinaryPayloadCodec codec_{};
         LogForwarder logForwarder_;
         LogClock logClock_;
         SingleThread logLock_{};
         // Same capacity as on the ESP32.
         observability::logs::CaptureSink<LogForwarder, LogClock, SingleThread, 32U> logSink_;
 
-        runtime::composite_root::SystemOrchestrator orchestrator_;
-        runtime::composite_root::App app_;
+        runtime::application::SystemOrchestrator orchestrator_;
+        runtime::application::App app_;
     };
 } // namespace sct

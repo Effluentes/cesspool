@@ -2,33 +2,33 @@
 
 namespace human_machine_interface::presentation
 {
-    std::optional<interface::DisplayScreen> screensaverTarget(configuration::ScreensaverScreen screen) noexcept
+    std::optional<display::interface::DisplayScreen> screensaverTarget(configuration::settings::ScreensaverScreen screen) noexcept
     {
         switch (screen)
         {
-        case configuration::ScreensaverScreen::sensors:
-            return interface::DisplayScreen::sensors;
-        case configuration::ScreensaverScreen::tankLevel:
-            return interface::DisplayScreen::tankLevel;
-        case configuration::ScreensaverScreen::disabled:
-        case configuration::ScreensaverScreen::count:
+        case configuration::settings::ScreensaverScreen::sensors:
+            return display::interface::DisplayScreen::sensors;
+        case configuration::settings::ScreensaverScreen::tankLevel:
+            return display::interface::DisplayScreen::tankLevel;
+        case configuration::settings::ScreensaverScreen::disabled:
+        case configuration::settings::ScreensaverScreen::count:
         default:
             return std::nullopt;
         }
     }
 
-    interface::DisplayScreen toDisplayScreen(configuration::HomeScreen screen) noexcept
+    display::interface::DisplayScreen toDisplayScreen(configuration::settings::HomeScreen screen) noexcept
     {
         switch (screen)
         {
-        case configuration::HomeScreen::mainMenu:
-            return interface::DisplayScreen::mainMenu;
-        case configuration::HomeScreen::sensors:
-            return interface::DisplayScreen::sensors;
-        case configuration::HomeScreen::tankLevel:
-        case configuration::HomeScreen::count:
+        case configuration::settings::HomeScreen::mainMenu:
+            return display::interface::DisplayScreen::mainMenu;
+        case configuration::settings::HomeScreen::sensors:
+            return display::interface::DisplayScreen::sensors;
+        case configuration::settings::HomeScreen::tankLevel:
+        case configuration::settings::HomeScreen::count:
         default:
-            return interface::DisplayScreen::tankLevel;
+            return display::interface::DisplayScreen::tankLevel;
         }
     }
 } // namespace human_machine_interface::presentation

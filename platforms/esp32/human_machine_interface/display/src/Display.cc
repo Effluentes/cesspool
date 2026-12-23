@@ -1,10 +1,14 @@
 #include <esp32/human_machine_interface/display/Display.hh>
 
+#include <esp32/board/Pins.hh>
+
 #include <cstdint>
 #include <span>
 
+#include <driver/gpio.h>
 #include <esp32_hw_i2c.h>
 #include <esp_err.h>
+#include <sdkconfig.h>
 #include <u8g2.h>
 
 namespace
@@ -95,13 +99,27 @@ namespace esp32::human_machine_interface
             return {};
         }
 
+        static_assert(
+            GPIO_IS_VALID_OUTPUT_GPIO(board::DISPLAY_SDA_PIN) &&
+                GPIO_IS_VALID_OUTPUT_GPIO(board::DISPLAY_SCL_PIN),
+            "rnd_flags.yaml: the display needs pins that can be outputs");
         hw.i2cContext.cfg = U8G2_ESP32_I2C_CONFIG_DEFAULT();
+        hw.i2cContext.cfg.sda_pin = board::DISPLAY_SDA_PIN;
+        hw.i2cContext.cfg.scl_pin = board::DISPLAY_SCL_PIN;
+        // One transfer takes about 6 ms at most. The default of one second would block the startup
+        // for many seconds when the display does not answer.
+        hw.i2cContext.cfg.timeout_ms = 50;
         if (u8g2_esp32_i2c_set_default_context(&hw.i2cContext) != ESP_OK)
         {
             return std::unexpected(DisplayError::initializationFailed);
         }
 
-        u8g2_Setup_ssd1306_i2c_128x64_noname_f(
+#ifdef CONFIG_CESSPOOL_DISPLAY_SH1106
+        constexpr auto SETUP = &u8g2_Setup_sh1106_i2c_128x64_noname_f;
+#else
+        constexpr auto SETUP = &u8g2_Setup_ssd1306_i2c_128x64_noname_f;
+#endif
+        SETUP(
             &hw.u8g2,
             U8G2_R0,
             u8x8_byte_esp32_hw_i2c,

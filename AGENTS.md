@@ -21,7 +21,7 @@ ESP32 (ESP-IDF 6.1.1; newest stable 6.x, never 7+) IoT firmware in **C++26** usi
 - **QP/C++ safety:** Use `bus::publish<Sig>` / `bus::post<Sig>` / `bus::subscribe<Sig>` (`EventBus.hh`), `toQpTicks(std::chrono::milliseconds)` (`TimeTicks.hh`), and `std::to_underlying`. Never block in RTC steps; never self-`POST` in startup `Q_ENTRY_SIG`.
 - **OpenTelemetry logging:** Never add `std::printf` (except inside panic `Q_onAssert`). Inject `observability::logs::LogEmitter` via constructors.
 - **Persisted enums:** Append new values only before `count` in `Configuration.hh`; never reorder.
-- **Naming:** Enumerators are `camelCase`; only QP signals are `UPPER_CASE_SIG`. Includes use `<...>` in this order: own header, project, standard library, third party.
+- **Naming:** A module is named after its content (no `common`, no repeated package name); code in `packages/<package>/<module>/` lives in namespace `<package>::<module>` (checked). Enumerators are `camelCase`; only QP signals are `UPPER_CASE_SIG`. Includes use `<...>` in this order: own header, project, standard library, third party.
 - **Compiler cleanliness:** Clean under C++26 + `cmake/CompilerWarnings.cmake` (`-Werror`), `.clang-format`, and `.clang-tidy`.
 
 ## End-of-Task Sync

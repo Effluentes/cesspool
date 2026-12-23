@@ -1,6 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
-#include <monitoring/level/BenchText.hh>
+#include <monitoring/level/Recorder.hh>
 #include <monitoring/level/SampleWindow.hh>
 
 #include <array>
@@ -125,18 +125,6 @@ namespace
         CHECK(diff->original.index == 4U);
         CHECK(diff->candidate.reason == Reason::cleared);
         CHECK(recorder.current().alarm);
-    }
-
-    TEST_CASE("Bench input is strict and the trace includes the complete decision", "[telemetry]")
-    {
-        REQUIRE(bench::FrameReader{"S 10 0 7 1 1800"}.input() == HIGH);
-        REQUIRE(bench::response("S 0 7 1 1800") == HIGH.reading);
-        for (auto const *line : {"", "S 1 2 3", "S 1 2 3 4 ", "S -1 2 3 4", "S 1 4294967296 1 0", "S 1 2 3 4x"})
-        {
-            CHECK_FALSE(bench::response(line));
-        }
-        bench::Line line;
-        CHECK(line.trace({2U, HIGH, {ALARM, Reason::raised}}) == "V1 2 S 10 0 7 1 1800 | raised fresh alarm 1800");
     }
 
     TEST_CASE("A full window refuses new samples and keeps the stored ones", "[telemetry]")

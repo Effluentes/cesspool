@@ -3,6 +3,8 @@
 Each session or substantive change gets its own file named `YYYY-MM-DD_short_topic.md`.
 
 ## Entries (newest first)
+- [2026-12-23 — Board Pins in `rnd_flags.yaml` & ESP32-C3 Master](./2026-12-23_pins_in_yaml.md)
+- [2026-12-23 — Module Names](./2026-12-23_module_names.md)
 - [2026-12-23 — Review of the Telemetry Lab](./2026-12-23_lab_review.md)
 - [2026-12-23 — Deterministic Telemetry Lab](./2026-12-23_telemetry_lab.md)
 - [2026-12-23 — Responsibility Cleanup](./2026-12-23_responsibility_cleanup.md)

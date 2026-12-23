@@ -5,6 +5,8 @@ packages   pure logic and ports: C++ standard library and other packages
 runtime    active objects: packages and QP/C++
 platforms  hardware adapters: packages and the vendor SDK, never runtime or QP/C++
 
+A header in packages/<package>/<module>/ also declares only names in <package>::<module>.
+
 Usage: check_architecture.py [<repository root>]
 """
 
@@ -14,6 +16,7 @@ from pathlib import Path
 
 INCLUDE = re.compile(r'^\s*#\s*include\s*[<"]([^>"]+)[>"]')
 STANDARD_HEADER = re.compile(r"[a-z_]+")
+NAMESPACE = re.compile(r"^namespace\s+([\w:]+)", re.MULTILINE)
 SOURCES = {".hh", ".cc"}
 # renderMessage() needs ssize_t before the stdio.h of ESP-IDF; POSIX, not tied to a platform.
 ALLOWED_IN_PACKAGES = {"sys/types.h"}
@@ -44,9 +47,18 @@ def find_violations(root):
                 yield f"{path.relative_to(root)}:{number}: {layer} must not include <{header}>"
 
 
+def find_misplaced_namespaces(root):
+    for path in sorted((root / "packages").glob("*/*/include/**/*.hh")):
+        package, module = path.relative_to(root / "packages").parts[:2]
+        expected = f"{package}::{module}"
+        for name in NAMESPACE.findall(path.read_text(encoding="utf-8")):
+            if name != expected and not name.startswith(f"{expected}::"):
+                yield f"{path.relative_to(root)}: namespace {name} should be {expected}"
+
+
 def main():
     root = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parents[1]
-    violations = list(find_violations(root))
+    violations = [*find_violations(root), *find_misplaced_namespaces(root)]
     print("\n".join(violations) or "Layer dependencies are correct.")
     sys.exit(1 if violations else 0)
 

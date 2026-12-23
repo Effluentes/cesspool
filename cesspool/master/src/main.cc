@@ -1,7 +1,7 @@
-#include <cloud/configuration_sync/BinaryPayloadCodec.hh>
-#include <cloud/configuration_sync/DeviceIdentity.hh>
+#include <cloud/device_api/BinaryPayloadCodec.hh>
+#include <device/identity/DeviceId.hh>
 #include <esp32/cloud/EspHttpsClient.hh>
-#include <esp32/configuration/configuration/ConfigurationStore/ConfigurationStore.hh>
+#include <esp32/configuration/ConfigurationStore.hh>
 #include <esp32/connectivity/WiFiStation.hh>
 #include <esp32/device/CrashRecord.hh>
 #include <esp32/device/HardwareAddress.hh>
@@ -15,8 +15,8 @@
 #include <esp32/security/SecureEntropy.hh>
 #include <observability/logs/Logger.hh>
 #include <observability/logs/Scopes.hh>
-#include <runtime/composite_root/app/App.hh>
-#include <runtime/composite_root/system_orchestrator/SystemOrchestrator.hh>
+#include <runtime/application/app/App.hh>
+#include <runtime/application/system_orchestrator/SystemOrchestrator.hh>
 
 #include <string_view>
 
@@ -37,13 +37,13 @@
 
 namespace
 {
-    configuration::ServerUrl defaultServerUrl()
+    configuration::settings::ServerUrl defaultServerUrl()
     {
         constexpr std::string_view URL = CONFIG_CESSPOOL_SERVER_URL;
         static_assert(
-            URL.empty() || configuration::isValidServerUrl(URL),
+            URL.empty() || configuration::settings::isValidServerUrl(URL),
             "CONFIG_CESSPOOL_SERVER_URL must look like https://host[:port][/path]");
-        configuration::ServerUrl url{};
+        configuration::settings::ServerUrl url{};
         (void)url.assign(URL);
         return url;
     }
@@ -79,7 +79,7 @@ extern "C" void app_main()
     static esp32::security::SecureEntropy entropy;
     entropy.init();
 
-    static const auto deviceId = cloud::makeDeviceId(esp32::device::readHardwareAddress());
+    static const auto deviceId = device::identity::makeDeviceId(esp32::device::readHardwareAddress());
     static esp32::connectivity::WiFiStation wifi(logEmitter);
 #ifdef CONFIG_CESSPOOL_SIMULATOR
     bootLogger.warn("SIMULATOR BUILD: pairing is disabled, do not use on a device");
@@ -88,13 +88,13 @@ extern "C" void app_main()
     static esp32::connectivity::BleProvisioningTransport provisioningTransport(deviceId.view(), logEmitter);
 #endif
     static esp32::cloud::EspHttpsClient https(logEmitter);
-    static const cloud::BinaryPayloadCodec codec;
-    static runtime::composite_root::SystemOrchestrator orchestrator(
+    static const cloud::device_api::BinaryPayloadCodec codec;
+    static runtime::application::SystemOrchestrator orchestrator(
         configurationStore,
         display,
         input,
         systemRestart,
-        runtime::composite_root::ConnectivityPorts{
+        runtime::application::ConnectivityPorts{
             .wifi = wifi,
             .provisioningTransport = provisioningTransport,
             .entropy = entropy,
@@ -104,7 +104,7 @@ extern "C" void app_main()
             .defaultServerUrl = defaultServerUrl(),
             .logSource = &logSink},
         logEmitter);
-    static runtime::composite_root::App app(orchestrator, logEmitter);
+    static runtime::application::App app(orchestrator, logEmitter);
 #ifdef CESSPOOL_ACTOR_WATCHDOG
     app.run(&master::startActorWatchdog);
 #else

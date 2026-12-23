@@ -4,7 +4,7 @@
 
 namespace
 {
-    using human_machine_interface::ButtonDebouncer;
+    using human_machine_interface::input::ButtonDebouncer;
 
     int presses(ButtonDebouncer &button, bool down, int samples)
     {

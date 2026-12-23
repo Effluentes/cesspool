@@ -13,8 +13,9 @@ endif()
 # ESP-IDF; it must know all components before project().
 set(EXTRA_COMPONENT_DIRS
     "${CESSPOOL_ROOT_DIR}/cesspool/${CESSPOOL_NODE}"
+    "${CESSPOOL_ROOT_DIR}/platforms/esp32/board"
     "${CESSPOOL_ROOT_DIR}/platforms/esp32/cloud/https_client"
-    "${CESSPOOL_ROOT_DIR}/platforms/esp32/configuration/configuration"
+    "${CESSPOOL_ROOT_DIR}/platforms/esp32/configuration/configuration_store"
     "${CESSPOOL_ROOT_DIR}/platforms/esp32/connectivity/ble_provisioning"
     "${CESSPOOL_ROOT_DIR}/platforms/esp32/connectivity/simulated_provisioning"
     "${CESSPOOL_ROOT_DIR}/platforms/esp32/connectivity/wifi_station"
@@ -28,6 +29,7 @@ set(EXTRA_COMPONENT_DIRS
 if(NOT CESSPOOL_NODE STREQUAL "master")
   set(EXTRA_COMPONENT_DIRS
       "${CESSPOOL_ROOT_DIR}/cesspool/${CESSPOOL_NODE}"
+      "${CESSPOOL_ROOT_DIR}/platforms/esp32/board"
       "${CESSPOOL_ROOT_DIR}/platforms/esp32/connectivity/bench_uart"
       "${CESSPOOL_ROOT_DIR}/platforms/esp32/device"
       "${CESSPOOL_ROOT_DIR}/platforms/esp32/measurement/ultrasonic"
@@ -35,6 +37,9 @@ if(NOT CESSPOOL_NODE STREQUAL "master")
 endif()
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(cesspool)
+if(NOT CESSPOOL_NODE STREQUAL "master" AND NOT IDF_TARGET STREQUAL "esp32")
+  message(FATAL_ERROR "${CESSPOOL_NODE} needs an ESP32: add -D IDF_TARGET=esp32, see docs/lab/wiring.md")
+endif()
 
 list(APPEND CMAKE_MODULE_PATH "${CESSPOOL_ROOT_DIR}/cmake")
 include(CesspoolLibrary)

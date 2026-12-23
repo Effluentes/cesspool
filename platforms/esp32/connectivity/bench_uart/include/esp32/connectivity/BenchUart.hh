@@ -11,8 +11,6 @@ namespace esp32::connectivity
     class BenchUart final
     {
     public:
-        static constexpr int TX_PIN = 32;
-        static constexpr int RX_PIN = 33;
         static constexpr std::size_t MAX_LINE = 64U;
 
         BenchUart() noexcept = default;

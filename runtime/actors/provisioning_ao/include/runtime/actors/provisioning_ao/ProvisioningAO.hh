@@ -5,9 +5,9 @@
 #include <connectivity/provisioning/interface/ProvisioningTransport.hh>
 #include <observability/logs/Logger.hh>
 #include <observability/logs/Scopes.hh>
-#include <runtime/actors/common/Events.hh>
-#include <runtime/actors/common/ProgressSignal.hh>
-#include <runtime/actors/common/Signals.hh>
+#include <runtime/actors/messaging/Events.hh>
+#include <runtime/actors/messaging/ProgressSignal.hh>
+#include <runtime/actors/messaging/Signals.hh>
 #include <security/entropy/interface/EntropySource.hh>
 
 #include <cstddef>
@@ -21,13 +21,13 @@ namespace runtime::actors
     // Drives one provisioning session: pairing, credential verification and commit.
     // Never writes configuration itself; SystemAO stays the single writer (ADR-003).
     class ProvisioningAO final : public QP::QActive,
-                                 public connectivity::interface::ProvisioningTransportListener
+                                 public connectivity::provisioning::interface::ProvisioningTransportListener
     {
     public:
         ProvisioningAO(
             QP::QActive &networkAO,
-            connectivity::interface::ProvisioningTransport &transport,
-            security::interface::EntropySource &entropy,
+            connectivity::provisioning::interface::ProvisioningTransport &transport,
+            security::entropy::interface::EntropySource &entropy,
             observability::logs::LogEmitter logEmitter = {}) noexcept;
 
         ProvisioningAO(ProvisioningAO const &) = delete;
@@ -72,8 +72,8 @@ namespace runtime::actors
         QP::QState rejectAttempt(Error error) noexcept;
 
         QP::QActive &networkAO_;
-        connectivity::interface::ProvisioningTransport &transport_;
-        security::interface::EntropySource &entropy_;
+        connectivity::provisioning::interface::ProvisioningTransport &transport_;
+        security::entropy::interface::EntropySource &entropy_;
         observability::logs::Logger logger_;
         QP::QTimeEvt windowTimer_;
         QP::QTimeEvt stepTimer_;

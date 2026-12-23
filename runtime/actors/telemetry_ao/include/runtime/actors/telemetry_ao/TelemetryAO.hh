@@ -1,7 +1,7 @@
 #pragma once
 
 #include <monitoring/level/interface/TelemetryPort.hh>
-#include <runtime/actors/common/EventBus.hh>
+#include <runtime/actors/messaging/EventBus.hh>
 
 #include <chrono>
 #include <optional>

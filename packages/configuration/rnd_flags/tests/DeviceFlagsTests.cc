@@ -8,7 +8,7 @@
 
 namespace
 {
-    using namespace configuration::rnd;
+    using namespace configuration::rnd_flags;
 } // namespace
 
 TEST_CASE("Flags from rnd_flags.yaml have typed values", "[rnd_flags][generated][unit]")

@@ -1,7 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
-#include <monitoring/level/BenchText.hh>
-#include <runtime/composite_root/telemetry_app/TelemetryApp.hh>
+#include <monitoring/bench/BenchText.hh>
+#include <runtime/application/telemetry_app/TelemetryApp.hh>
 #include <sct/VirtualClock.hh>
 
 #include <array>
@@ -10,6 +10,7 @@
 namespace
 {
     using namespace monitoring::level;
+    namespace bench = monitoring::bench;
     using namespace std::chrono_literals;
 
     class World final : public interface::TelemetryPort
@@ -49,7 +50,7 @@ namespace
         }
 
         sct::VirtualClock clock{};
-        runtime::composite_root::TelemetryApp app{*this};
+        runtime::application::TelemetryApp app{*this};
         std::array<Step, 10U> steps{};
         std::size_t count{};
 

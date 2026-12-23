@@ -8,7 +8,7 @@
 #include <expected>
 #include <span>
 
-namespace connectivity::interface
+namespace connectivity::provisioning::interface
 {
     enum class ProvisioningTransportError : std::uint8_t
     {
@@ -48,4 +48,4 @@ namespace connectivity::interface
         virtual void stop() noexcept = 0;
         virtual void publishStatus(provisioning::ProvisioningStatus const &status) noexcept = 0;
     };
-} // namespace connectivity::interface
+} // namespace connectivity::provisioning::interface

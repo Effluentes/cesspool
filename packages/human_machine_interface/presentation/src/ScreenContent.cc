@@ -52,7 +52,7 @@ namespace human_machine_interface::presentation
 
         constexpr const char *PRODUCT_NAME = "CESSPOOL";
 
-        // Order must match configuration::Language enum values.
+        // Order must match configuration::settings::Language enum values.
         constexpr std::array LANGUAGE_TRANSLATIONS{
             LanguageTranslations{
                 .languageName = "English",
@@ -132,8 +132,8 @@ namespace human_machine_interface::presentation
         static_assert(LANGUAGE_TRANSLATIONS[0U].mainMenuItems.size() == COUNT_OF<MainMenuItem>);
         static_assert(LANGUAGE_TRANSLATIONS[0U].settingsMenuItems.size() == COUNT_OF<SettingsItem>);
         static_assert(
-            LANGUAGE_TRANSLATIONS[0U].screensaverOptions.size() == COUNT_OF<configuration::ScreensaverScreen>);
-        static_assert(LANGUAGE_TRANSLATIONS[0U].homeScreenMenuItems.size() == COUNT_OF<configuration::HomeScreen>);
+            LANGUAGE_TRANSLATIONS[0U].screensaverOptions.size() == COUNT_OF<configuration::settings::ScreensaverScreen>);
+        static_assert(LANGUAGE_TRANSLATIONS[0U].homeScreenMenuItems.size() == COUNT_OF<configuration::settings::HomeScreen>);
 
         constexpr bool allSet(const auto &items)
         {
@@ -196,9 +196,9 @@ namespace human_machine_interface::presentation
             return names;
         }();
 
-        static_assert(LANGUAGE_TRANSLATIONS.size() == COUNT_OF<configuration::Language>);
+        static_assert(LANGUAGE_TRANSLATIONS.size() == COUNT_OF<configuration::settings::Language>);
 
-        const LanguageTranslations &translationsFor(configuration::Language language) noexcept
+        const LanguageTranslations &translationsFor(configuration::settings::Language language) noexcept
         {
             const auto index = static_cast<std::size_t>(std::to_underlying(language));
             return index < LANGUAGE_TRANSLATIONS.size()
@@ -237,12 +237,12 @@ namespace human_machine_interface::presentation
         }
     } // namespace
 
-    interface::DisplayContent localizeScreen(
-        interface::DisplayScreen screen, configuration::Language language) noexcept
+    display::interface::DisplayContent localizeScreen(
+        display::interface::DisplayScreen screen, configuration::settings::Language language) noexcept
     {
-        using interface::DisplayScreen;
+        using display::interface::DisplayScreen;
         const auto &translations = translationsFor(language);
-        interface::DisplayContent content{};
+        display::interface::DisplayContent content{};
 
         switch (screen)
         {
@@ -301,16 +301,16 @@ namespace human_machine_interface::presentation
         return content;
     }
 
-    interface::DisplayContent provisioningContent(
+    display::interface::DisplayContent provisioningContent(
         connectivity::provisioning::ProvisioningPhase phase,
         connectivity::provisioning::ProvisioningError error,
         char const *passkey,
-        configuration::Language language) noexcept
+        configuration::settings::Language language) noexcept
     {
         using Phase = connectivity::provisioning::ProvisioningPhase;
 
         const auto &translations = translationsFor(language);
-        interface::DisplayContent content{};
+        display::interface::DisplayContent content{};
         content.title = translations.setupTitle;
 
         switch (phase)
@@ -341,16 +341,16 @@ namespace human_machine_interface::presentation
         return content;
     }
 
-    interface::DisplayContent deviceClaimContent(char const *claimCode, configuration::Language language) noexcept
+    display::interface::DisplayContent deviceClaimContent(char const *claimCode, configuration::settings::Language language) noexcept
     {
-        auto content = localizeScreen(interface::DisplayScreen::deviceClaim, language);
+        auto content = localizeScreen(display::interface::DisplayScreen::deviceClaim, language);
         content.secondLine = claimCode;
         return content;
     }
 
-    std::uint8_t menuItemCount(interface::DisplayScreen screen) noexcept
+    std::uint8_t menuItemCount(display::interface::DisplayScreen screen) noexcept
     {
         // Every language has the same number of entries.
-        return static_cast<std::uint8_t>(localizeScreen(screen, configuration::Language::english).menuItems.size());
+        return static_cast<std::uint8_t>(localizeScreen(screen, configuration::settings::Language::english).menuItems.size());
     }
 } // namespace human_machine_interface::presentation

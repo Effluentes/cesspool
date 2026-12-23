@@ -7,9 +7,9 @@
 
 namespace
 {
-    using configuration::HomeScreen;
-    using configuration::ScreensaverScreen;
-    using human_machine_interface::interface::DisplayScreen;
+    using configuration::settings::HomeScreen;
+    using configuration::settings::ScreensaverScreen;
+    using human_machine_interface::display::interface::DisplayScreen;
     using namespace human_machine_interface::presentation;
 } // namespace
 
@@ -29,7 +29,7 @@ TEST_CASE("Menus have one entry per option", "[presentation][menu][unit]")
     REQUIRE(menuItemCount(DisplayScreen::mainMenu) == std::to_underlying(MainMenuItem::count));
     REQUIRE(menuItemCount(DisplayScreen::settings) == std::to_underlying(SettingsItem::count));
     REQUIRE(menuItemCount(DisplayScreen::languageSettings) ==
-            std::to_underlying(configuration::Language::count));
+            std::to_underlying(configuration::settings::Language::count));
     REQUIRE(menuItemCount(DisplayScreen::screensaverSettings) == std::to_underlying(ScreensaverScreen::count));
     REQUIRE(menuItemCount(DisplayScreen::homeScreenSettings) == std::to_underlying(HomeScreen::count));
     REQUIRE(menuItemCount(DisplayScreen::tankLevel) == 0U);

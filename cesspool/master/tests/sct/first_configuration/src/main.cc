@@ -51,10 +51,10 @@ namespace
         {
             return false;
         }
-        world.backend.configure({.language = configuration::Language::polish});
+        world.backend.configure({.language = configuration::settings::Language::polish});
         return world.runUntil(
             [&world]
-            { return world.storage.stored->preferences.language == configuration::Language::polish; },
+            { return world.storage.stored->preferences.language == configuration::settings::Language::polish; },
             2min);
     }
 

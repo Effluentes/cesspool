@@ -25,10 +25,10 @@ namespace esp32::connectivity
     // Threads: ProvisioningAO calls the port and only records intent; a private worker task
     // performs the blocking stack start and stop; NimBLE callbacks run on the host task.
     // NimBLE is a process-wide singleton, so create at most one instance.
-    class BleProvisioningTransport final : public ::connectivity::interface::ProvisioningTransport
+    class BleProvisioningTransport final : public ::connectivity::provisioning::interface::ProvisioningTransport
     {
     public:
-        using Error = ::connectivity::interface::ProvisioningTransportError;
+        using Error = ::connectivity::provisioning::interface::ProvisioningTransportError;
 
         explicit BleProvisioningTransport(
             std::string_view deviceName, ::observability::logs::LogEmitter logEmitter = {}) noexcept;
@@ -37,7 +37,7 @@ namespace esp32::connectivity
         BleProvisioningTransport &operator=(BleProvisioningTransport const &) = delete;
 
         void setListener(
-            ::connectivity::interface::ProvisioningTransportListener &listener) noexcept override;
+            ::connectivity::provisioning::interface::ProvisioningTransportListener &listener) noexcept override;
         [[nodiscard]] std::expected<void, Error> start(
             ::connectivity::provisioning::PairingPasskey passkey) noexcept override;
         void stop() noexcept override;
@@ -76,7 +76,7 @@ namespace esp32::connectivity
         static BleProvisioningTransport *instance_;
 
         ::observability::logs::Logger logger_;
-        ::connectivity::interface::ProvisioningTransportListener *listener_{nullptr};
+        ::connectivity::provisioning::interface::ProvisioningTransportListener *listener_{nullptr};
         std::array<char, MAX_NAME_LENGTH + 1U> name_{};
 
         TaskHandle_t worker_{nullptr};

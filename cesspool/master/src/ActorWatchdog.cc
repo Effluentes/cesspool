@@ -19,7 +19,7 @@ namespace master
         esp32::device::ProgressWatchdog system;
     } // namespace
 
-    runtime::composite_root::SystemOrchestrator::ProgressCallbacks startActorWatchdog() noexcept
+    runtime::application::SystemOrchestrator::ProgressCallbacks startActorWatchdog() noexcept
     {
         display.start("DisplayAO");
         cloudSync.start("CloudSyncAO");

@@ -6,7 +6,7 @@
 #include <optional>
 #include <type_traits>
 
-namespace foundation
+namespace foundation::core
 {
     // One producer, one consumer. The spare slot distinguishes empty from full.
     template <typename T, std::size_t Capacity>
@@ -46,4 +46,4 @@ namespace foundation
         std::atomic<std::size_t> write_{};
         std::atomic<std::size_t> read_{};
     };
-} // namespace foundation
+} // namespace foundation::core

@@ -57,8 +57,8 @@ def parse_lifetime(flag, value):
 
 
 def parse(document):
-    require(isinstance(document, dict) and set(document) == {"types", "flags"},
-            "expected exactly two sections: types and flags")
+    require(isinstance(document, dict) and set(document) == {"types", "flags", "pins"},
+            "expected exactly three sections: types, flags and pins")
     types = document["types"] or {}
     require(isinstance(types, dict), "types must be a mapping")
     for name, values in types.items():
@@ -106,7 +106,7 @@ def render(types, flags):
            "#pragma once", "",
            "#include <configuration/rnd_flags/FlagDefinition.hh>", "",
            "#include <array>", "#include <chrono>", "#include <cstddef>", "#include <cstdint>", "",
-           "namespace configuration::rnd", "{"]
+           "namespace configuration::rnd_flags", "{"]
     for name, values in types.items():
         out += [f"    enum class {pascal(name)} : std::uint8_t", "    {"]
         out += [f"        {camel(label)} = {number}," for label, number in values.items()]
@@ -135,16 +135,21 @@ def render(types, flags):
                 f"            .allowedValues = detail::{flag['type'].upper()}_VALUES,",
                 f"            .expiresAfter = std::chrono::seconds{{{flag['lifetime']}}}}},"]
     out[-1] = out[-1][:-1] + "};"
-    out += ["} // namespace configuration::rnd", ""]
+    out += ["} // namespace configuration::rnd_flags", ""]
     return "\n".join(out)
 
 
-def main():
-    if len(sys.argv) != 3:
-        sys.exit(__doc__)
+def generate(usage, convert, *names):
+    """Writes convert(<content of the YAML file>, *<further arguments>) to the output file.
+
+    The command line is <YAML file> <output file>, followed by one argument for each of names.
+    """
+    if len(sys.argv) != 3 + len(names):
+        sys.exit(usage)
     source, output = Path(sys.argv[1]), Path(sys.argv[2])
     try:
-        text = render(*parse(yaml.load(source.read_text(encoding="utf-8"), Loader=UniqueKeyLoader)))
+        document = yaml.load(source.read_text(encoding="utf-8"), Loader=UniqueKeyLoader)
+        text = convert(document, *sys.argv[3:])
     except (ValueError, yaml.YAMLError) as error:
         sys.exit(f"{source}: {error}")
     # An unchanged file keeps its timestamp, so nothing is rebuilt.
@@ -154,4 +159,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    generate(__doc__, lambda document: render(*parse(document)))

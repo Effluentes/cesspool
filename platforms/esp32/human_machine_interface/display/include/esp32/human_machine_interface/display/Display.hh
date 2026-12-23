@@ -4,11 +4,11 @@
 
 namespace esp32::human_machine_interface
 {
-    using ::human_machine_interface::interface::DisplayContent;
-    using ::human_machine_interface::interface::DisplayError;
-    using ::human_machine_interface::interface::DisplayScreen;
+    using ::human_machine_interface::display::interface::DisplayContent;
+    using ::human_machine_interface::display::interface::DisplayError;
+    using ::human_machine_interface::display::interface::DisplayScreen;
 
-    class Display final : public ::human_machine_interface::interface::Display
+    class Display final : public ::human_machine_interface::display::interface::Display
     {
     public:
         Display() noexcept = default;

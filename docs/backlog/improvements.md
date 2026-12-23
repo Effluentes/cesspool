@@ -13,7 +13,7 @@
 
 ## P1 — Reliability, Memory, NVS & Architecture
 
-- **[DONE] P1-1.** Full enum validation via `configuration::isValid(...)` + `ConfigWriterError::invalidArgument`.
+- **[DONE] P1-1.** Full enum validation via `configuration::settings::isValid(...)` + `ConfigWriterError::invalidArgument`.
 - **[DONE] P1-2.** Removed permanent failure caching in `initializeNvs()`.
 - **[DONE] P1-3.** Zero-heap `FixedString<32>`/`FixedString<64>`, `constexpr` CRC32 `ConfigurationCodec`, atomic NVS v5 blob, two static QP pools, `EventBus`, `TimeTicks`, and compile-time priority uniqueness in `SystemOrchestrator`.
 - **[DONE] P1-4.** `DisplayAO::interactive::Q_INIT_SIG` respects configured `homeScreen_`.
@@ -27,6 +27,7 @@
 - **[PARTIAL] P2-3.** `WiFiAO` and the ESP32 `WiFiStation` adapter written; hardware test pending.
 - **[PARTIAL] P2-7.** `CloudSyncAO`, binary protocol, HTTPS adapter, user-selected server and per-server device credential (ADR-012) written; hardware test, a real backend and certificate expiry checks (needs SNTP) pending.
 - **[OPEN] P2-8.** Flash encryption and secure boot (burns eFuses, needs an explicit decision) and periodic credential rotation.
+- **[OPEN] P2-10.** Find pins for the CC1101 on the ESP32-C3 master, which has none left (ADR-021).
 - **[PARTIAL] P2-4.** [Wired telemetry lab](../lab/README.md): isolated ESP32 master and slave, optional ultrasonic input, Linux master and replay. Radio v1 codec and PSA adapter written (ADR-018). Pending: hardware selection, pair-key provisioning, CC1101 driver and RF validation, 24-hour measurements, production integration.
 - **[DONE] P2-5.** Enabled OpenTelemetry-aligned `observability::logs` + `Esp32ConsoleSink`, eliminated all `std::printf` calls outside `Q_onAssert`, upgraded all targets to **C++26**, and added `.clang-format`, `.clang-tidy`, and `CMakeGraphVizOptions.cmake`.
 - **[PARTIAL] P2-6.** Crash breadcrumbs and opt-in [TWDT actor probes](../lab/watchdog.md) written; idle, stall and reboot hardware checks pending.

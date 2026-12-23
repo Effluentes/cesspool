@@ -1,6 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
-#include <cloud/configuration_sync/Authorization.hh>
+#include <cloud/device_api/Authorization.hh>
 #include <connectivity/provisioning/ProvisioningProtocol.hh>
 #include <sct/World.hh>
 
@@ -15,8 +15,8 @@
 namespace
 {
     using namespace std::chrono_literals;
-    using configuration::rnd::FlagId;
-    using configuration::rnd::LogLevel;
+    using configuration::rnd_flags::FlagId;
+    using configuration::rnd_flags::LogLevel;
     using connectivity::provisioning::ProvisioningError;
     using connectivity::provisioning::ProvisioningPhase;
     using observability::logs::Severity;
@@ -36,9 +36,9 @@ namespace
         return world.runUntil([&world, screen] { return world.display.screen == screen; }, limit);
     }
 
-    configuration::Configuration provisionedConfiguration()
+    configuration::settings::Configuration provisionedConfiguration()
     {
-        configuration::Configuration value{};
+        configuration::settings::Configuration value{};
         REQUIRE(value.wifi.ssid.assign(SSID));
         REQUIRE(value.wifi.password.assign(PASSWORD));
         value.deviceCredential.bytes.fill(0xA5U);
@@ -75,15 +75,15 @@ TEST_CASE("First configuration completes from pairing to server settings", "[sct
 
     REQUIRE(world.backend.claim(world.display.secondLine));
     world.backend.configure(
-        {.language = configuration::Language::polish,
-         .screensaverScreen = configuration::ScreensaverScreen::sensors,
-         .homeScreen = configuration::HomeScreen::sensors});
+        {.language = configuration::settings::Language::polish,
+         .screensaverScreen = configuration::settings::ScreensaverScreen::sensors,
+         .homeScreen = configuration::settings::HomeScreen::sensors});
     REQUIRE(reachesScreen(world, Screen::mainMenu, 30s));
     REQUIRE(world.runUntil(
         [&world]
-        { return world.storage.stored->preferences.language == configuration::Language::polish; },
+        { return world.storage.stored->preferences.language == configuration::settings::Language::polish; },
         1s));
-    REQUIRE(world.storage.stored->preferences.homeScreen == configuration::HomeScreen::sensors);
+    REQUIRE(world.storage.stored->preferences.homeScreen == configuration::settings::HomeScreen::sensors);
     REQUIRE(world.storage.stored->wifi.ssid.view() == SSID);
 
     // The applied revision is reported back, so nothing is written again.
@@ -106,10 +106,10 @@ TEST_CASE("Server address from the phone is stored and used", "[sct][server]")
 
     // Settings received later must not erase the address.
     REQUIRE(world.backend.claim(world.display.secondLine));
-    world.backend.configure({.language = configuration::Language::polish});
+    world.backend.configure({.language = configuration::settings::Language::polish});
     REQUIRE(world.runUntil(
         [&world]
-        { return world.storage.stored->preferences.language == configuration::Language::polish; },
+        { return world.storage.stored->preferences.language == configuration::settings::Language::polish; },
         30s));
     REQUIRE(world.storage.stored->serverUrl.view() == "https://my.server");
 }
@@ -140,20 +140,20 @@ TEST_CASE("Knowing the device ID gives an impostor nothing", "[sct][zero_trust]"
     REQUIRE(world.phone.submit(SSID, PASSWORD));
     REQUIRE(reachesScreen(world, Screen::deviceClaim, 30s));
 
-    cloud::ConfigurationRequest forged{};
+    cloud::device_api::ConfigurationRequest forged{};
     REQUIRE(forged.deviceId.assign(world.backend.lastDeviceId));
     const std::string forgedAuthorization = "Bearer " + std::string(64U, '0');
 
     // Before the claim: the impostor gets a different code than the one on the display.
     const auto pending = world.backend.answer(forgedAuthorization, forged);
-    REQUIRE(pending.kind == cloud::ResponseKind::awaitingClaim);
+    REQUIRE(pending.kind == cloud::device_api::ResponseKind::awaitingClaim);
     REQUIRE(pending.claimCode.view() != std::string_view{world.display.secondLine});
 
     // After the claim: still no access to the owner's configuration.
     REQUIRE(world.backend.claim(world.display.secondLine));
-    REQUIRE(world.backend.answer(forgedAuthorization, forged).kind == cloud::ResponseKind::awaitingClaim);
+    REQUIRE(world.backend.answer(forgedAuthorization, forged).kind == cloud::device_api::ResponseKind::awaitingClaim);
     REQUIRE(world.backend.answer(world.backend.lastAuthorization, forged).kind ==
-            cloud::ResponseKind::configured);
+            cloud::device_api::ResponseKind::configured);
 }
 
 TEST_CASE("Every server receives its own device credential", "[sct][zero_trust]")
@@ -194,7 +194,7 @@ TEST_CASE("Configuration without a credential gets one before contacting the ser
     REQUIRE(world.runUntil([&world] { return world.backend.requestCount > 0U; }, 10s));
     REQUIRE_FALSE(world.storage.stored->deviceCredential.empty());
     REQUIRE(world.backend.lastAuthorization ==
-            cloud::makeAuthorization(world.storage.stored->deviceCredential).view());
+            cloud::device_api::makeAuthorization(world.storage.stored->deviceCredential).view());
 }
 
 TEST_CASE("Unsaved credential keeps the device off the server", "[sct][zero_trust][fault]")
@@ -382,13 +382,13 @@ TEST_CASE("Corrupted server response is never applied", "[sct][fault][cloud]")
     World world{provisionedConfiguration()};
     world.backend.claimed = true;
     world.backend.corruptResponses = true;
-    world.backend.configure({.language = configuration::Language::polish});
+    world.backend.configure({.language = configuration::settings::Language::polish});
     world.run(1min);
     REQUIRE(world.storage.writeCount == 0U);
 
     world.backend.corruptResponses = false;
     REQUIRE(world.runUntil([&world] { return world.storage.writeCount == 1U; }, 6min));
-    REQUIRE(world.storage.stored->preferences.language == configuration::Language::polish);
+    REQUIRE(world.storage.stored->preferences.language == configuration::settings::Language::polish);
 }
 
 TEST_CASE("Configured device skips Bluetooth and reconnects after link loss", "[sct][wifi]")
@@ -433,13 +433,13 @@ TEST_CASE("Dismissed claim screen does not come back for the same code", "[sct][
 TEST_CASE("Main menu works after the server selects it as the home screen", "[sct][cloud][display]")
 {
     auto stored = provisionedConfiguration();
-    stored.preferences.homeScreen = configuration::HomeScreen::tankLevel;
+    stored.preferences.homeScreen = configuration::settings::HomeScreen::tankLevel;
     World world{stored};
     world.backend.settings = stored.preferences;
     world.backend.claimed = true;
     REQUIRE(reachesScreen(world, Screen::tankLevel, 30s));
 
-    world.backend.configure({.homeScreen = configuration::HomeScreen::mainMenu});
+    world.backend.configure({.homeScreen = configuration::settings::HomeScreen::mainMenu});
     REQUIRE(reachesScreen(world, Screen::mainMenu, 2min));
     world.input.press(sct::VirtualInput::Event::select);
     REQUIRE(reachesScreen(world, Screen::sensors, 1s));
@@ -449,8 +449,8 @@ TEST_CASE("Display wakes up in the main menu when it became the home screen", "[
 {
     auto stored = provisionedConfiguration();
     stored.preferences = {
-        .screensaverScreen = configuration::ScreensaverScreen::sensors,
-        .homeScreen = configuration::HomeScreen::tankLevel};
+        .screensaverScreen = configuration::settings::ScreensaverScreen::sensors,
+        .homeScreen = configuration::settings::HomeScreen::tankLevel};
     World world{stored};
     world.backend.settings = stored.preferences;
     world.backend.claimed = true;
@@ -458,11 +458,11 @@ TEST_CASE("Display wakes up in the main menu when it became the home screen", "[
     REQUIRE(reachesScreen(world, Screen::sensors, 2min));
 
     world.backend.configure(
-        {.screensaverScreen = configuration::ScreensaverScreen::sensors,
-         .homeScreen = configuration::HomeScreen::mainMenu});
+        {.screensaverScreen = configuration::settings::ScreensaverScreen::sensors,
+         .homeScreen = configuration::settings::HomeScreen::mainMenu});
     REQUIRE(world.runUntil(
         [&world]
-        { return world.storage.stored->preferences.homeScreen == configuration::HomeScreen::mainMenu; },
+        { return world.storage.stored->preferences.homeScreen == configuration::settings::HomeScreen::mainMenu; },
         2min));
     world.input.press(sct::VirtualInput::Event::back);
     REQUIRE(reachesScreen(world, Screen::mainMenu, 1s));
@@ -558,9 +558,9 @@ TEST_CASE("Refused logs do not disturb configuration sync", "[sct][rnd_flags][lo
     world.run(2min);
     REQUIRE(world.backend.receivedLogs.contains("log_upload=1"));
 
-    world.backend.configure({.language = configuration::Language::polish});
+    world.backend.configure({.language = configuration::settings::Language::polish});
     REQUIRE(world.runUntil(
         [&world]
-        { return world.storage.stored->preferences.language == configuration::Language::polish; },
+        { return world.storage.stored->preferences.language == configuration::settings::Language::polish; },
         2min));
 }

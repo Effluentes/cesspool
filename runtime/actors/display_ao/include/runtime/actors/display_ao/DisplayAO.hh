@@ -4,9 +4,9 @@
 #include <human_machine_interface/input/interface/InputDevice.hh>
 #include <observability/logs/Logger.hh>
 #include <observability/logs/Scopes.hh>
-#include <runtime/actors/common/Events.hh>
-#include <runtime/actors/common/ProgressSignal.hh>
-#include <runtime/actors/common/Signals.hh>
+#include <runtime/actors/messaging/Events.hh>
+#include <runtime/actors/messaging/ProgressSignal.hh>
+#include <runtime/actors/messaging/Signals.hh>
 
 #include <cstdint>
 #include <optional>
@@ -17,12 +17,12 @@ namespace runtime::actors
 {
     // Navigation between screens. What the screens say is decided by
     // human_machine_interface::presentation.
-    class DisplayAO final : public QP::QActive, public human_machine_interface::interface::InputListener
+    class DisplayAO final : public QP::QActive, public human_machine_interface::input::interface::InputListener
     {
     public:
         DisplayAO(
-            human_machine_interface::interface::Display &display,
-            human_machine_interface::interface::InputDevice &input,
+            human_machine_interface::display::interface::Display &display,
+            human_machine_interface::input::interface::InputDevice &input,
             observability::logs::LogEmitter logEmitter = {}) noexcept;
 
         DisplayAO(DisplayAO const &) = delete;
@@ -31,7 +31,7 @@ namespace runtime::actors
         DisplayAO &operator=(DisplayAO &&) = delete;
 
         // Runs on a task of the input adapter.
-        void onInput(human_machine_interface::interface::InputEvent input) noexcept override;
+        void onInput(human_machine_interface::input::interface::InputEvent input) noexcept override;
 
         void startProgress(ProgressSignal::Callback callback) noexcept { progress_.start(callback); }
 
@@ -66,7 +66,7 @@ namespace runtime::actors
         };
 
         void renderScreen(
-            human_machine_interface::interface::DisplayScreen screen, std::uint8_t selectedItem = 0U);
+            human_machine_interface::display::interface::DisplayScreen screen, std::uint8_t selectedItem = 0U);
         void renderActiveView();
         void openView(View view);
         void renderProvisioningStatus(ProvisioningViewEvt const &status);
@@ -75,27 +75,27 @@ namespace runtime::actors
         void resetScreensaverTimer();
 
         // Every input inside `interactive` postpones the screensaver.
-        [[nodiscard]] human_machine_interface::interface::InputEvent acceptInput(QP::QEvt const &event);
+        [[nodiscard]] human_machine_interface::input::interface::InputEvent acceptInput(QP::QEvt const &event);
         // Redraws the active view when the input moved the selection.
         void moveSelection(
             std::uint8_t &selection,
-            human_machine_interface::interface::DisplayScreen screen,
-            human_machine_interface::interface::InputEvent input);
+            human_machine_interface::display::interface::DisplayScreen screen,
+            human_machine_interface::input::interface::InputEvent input);
         // Keys that mean the same on every settings page; empty for `select`, which the page handles.
         [[nodiscard]] std::optional<QP::QState> navigateSettingsPage(
             std::uint8_t &selection,
-            human_machine_interface::interface::DisplayScreen screen,
-            human_machine_interface::interface::InputEvent input);
+            human_machine_interface::display::interface::DisplayScreen screen,
+            human_machine_interface::input::interface::InputEvent input);
         QP::QState transitionToHomeScreen();
         QP::QState returnToScreensaverView();
 
-        human_machine_interface::interface::Display &display_;
-        human_machine_interface::interface::InputDevice &input_;
+        human_machine_interface::display::interface::Display &display_;
+        human_machine_interface::input::interface::InputDevice &input_;
         observability::logs::Logger logger_;
         QP::QTimeEvt transitionTimer_;
         QP::QTimeEvt screensaverTimer_;
         ProgressSignal progress_{*this};
-        configuration::UserPreferences preferences_{};
+        configuration::settings::UserPreferences preferences_{};
         View activeView_{View::menu};
         View screensaverReturnView_{View::menu};
         std::uint8_t mainMenuSelection_{0U};
@@ -103,7 +103,7 @@ namespace runtime::actors
         std::uint8_t screensaverSelection_{0U};
         std::uint8_t languageSelection_{0U};
         std::uint8_t homeScreenSelection_{0U};
-        cloud::ClaimCode claimCode_{};
+        cloud::device_api::ClaimCode claimCode_{};
         bool claimDismissed_{false};
     };
 

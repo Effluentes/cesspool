@@ -1,9 +1,10 @@
 #include <esp32/connectivity/BenchUart.hh>
 
-#include <foundation/core/AllDistinct.hh>
+#include <esp32/board/Pins.hh>
 
 #include <algorithm>
 
+#include <driver/gpio.h>
 #include <driver/uart.h>
 
 namespace esp32::connectivity
@@ -13,9 +14,9 @@ namespace esp32::connectivity
         constexpr auto PORT = UART_NUM_2;
         constexpr int RX_BUFFER_BYTES = 512;
         static_assert(BenchUart::MAX_LINE + 1U <= UART_HW_FIFO_LEN(PORT));
-        // Reserve the DevKitC master OLED, encoder and buttons even when the display is idle.
-        static_assert(foundation::allDistinct(
-            std::array{BenchUart::TX_PIN, BenchUart::RX_PIN, 21, 22, 16, 17, 18, 26, 27}));
+        static_assert(
+            GPIO_IS_VALID_OUTPUT_GPIO(board::BENCH_UART_TX_PIN),
+            "rnd_flags.yaml: bench_uart.tx needs a pin that can be an output");
 
         [[nodiscard]] constexpr bool printable(char value) noexcept
         {
@@ -42,7 +43,12 @@ namespace esp32::connectivity
             return false;
         }
         if (uart_param_config(PORT, &config) != ESP_OK ||
-            uart_set_pin(PORT, TX_PIN, RX_PIN, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE) != ESP_OK)
+            uart_set_pin(
+                PORT,
+                board::BENCH_UART_TX_PIN,
+                board::BENCH_UART_RX_PIN,
+                UART_PIN_NO_CHANGE,
+                UART_PIN_NO_CHANGE) != ESP_OK)
         {
             (void)uart_driver_delete(PORT);
             return false;

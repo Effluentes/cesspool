@@ -8,6 +8,8 @@ No changes to provisioning or server credentials are required.
 
 ## Connect the boards
 
+The pins below are the defaults from the part `esp32` of the section `pins` in `rnd_flags.yaml`.
+
 Power both boards off before wiring. Use short jumpers and 3.3 V logic only:
 
 - Master GPIO32 (UART2 TX) to slave GPIO33 (UART2 RX).
@@ -25,11 +27,11 @@ configurations. Replace `/dev/ttyUSB0` (master) and `/dev/ttyUSB1` (slave) with 
 USB ports. Verify the target board before flashing.
 
 ```sh
-idf.py -B build/bench-master -D CESSPOOL_NODE=master_lab \
+idf.py -B build/bench-master -D IDF_TARGET=esp32 -D CESSPOOL_NODE=master_lab \
   -D "SDKCONFIG=$PWD/build/bench-master/sdkconfig" -p /dev/ttyUSB0 build flash
-idf.py -B build/bench-slave -D CESSPOOL_NODE=slave \
+idf.py -B build/bench-slave -D IDF_TARGET=esp32 -D CESSPOOL_NODE=slave \
   -D "SDKCONFIG=$PWD/build/bench-slave/sdkconfig" menuconfig
-idf.py -B build/bench-slave -D CESSPOOL_NODE=slave \
+idf.py -B build/bench-slave -D IDF_TARGET=esp32 -D CESSPOOL_NODE=slave \
   -D "SDKCONFIG=$PWD/build/bench-slave/sdkconfig" -p /dev/ttyUSB1 build flash
 ```
 

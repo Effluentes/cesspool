@@ -81,7 +81,7 @@ namespace monitoring::radio
     class Poller final
     {
     public:
-        Poller(interface::Authenticator const &auth, security::interface::EntropySource &entropy) noexcept
+        Poller(interface::Authenticator const &auth, security::entropy::interface::EntropySource &entropy) noexcept
             : auth_(auth), entropy_(entropy) {}
 
         [[nodiscard]] std::expected<Request, Error> begin(Time poll) noexcept
@@ -124,7 +124,7 @@ namespace monitoring::radio
 
     private:
         interface::Authenticator const &auth_;
-        security::interface::EntropySource &entropy_;
+        security::entropy::interface::EntropySource &entropy_;
         Challenge challenge_{};
         std::optional<Time> pending_{};
     };

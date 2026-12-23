@@ -14,7 +14,6 @@
 
 #ifdef CONFIG_CESSPOOL_SLAVE_ULTRASONIC
 #include <esp32/measurement/Ultrasonic.hh>
-#include <foundation/core/AllDistinct.hh>
 #endif
 
 namespace
@@ -77,8 +76,6 @@ extern "C" void app_main()
     }
 #ifdef CONFIG_CESSPOOL_SLAVE_ULTRASONIC
     using esp32::measurement::Ultrasonic;
-    static_assert(foundation::allDistinct(
-        std::array{BenchUart::TX_PIN, BenchUart::RX_PIN, Ultrasonic::TRIGGER_PIN, Ultrasonic::ECHO_PIN}));
     static Ultrasonic sensor;
     if (!sensor.init())
     {

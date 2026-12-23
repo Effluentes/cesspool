@@ -1,8 +1,11 @@
-# R&D flags: switches that can be changed on a running device, without new firmware.
-# This file is the only definition. The build generates C++ from it, and the server must use the
-# same file. The device never reads YAML; it receives flag IDs and numeric values.
+# Settings that developers change: R&D flags and the pins of the boards. This file is the only
+# definition; the build generates C++ from it. The device never reads YAML.
 #
-# Rules:
+#   types, flags   can be changed on a running device, without new firmware. The server must use
+#                  the same file; it sends flag IDs and numeric values.
+#   pins           fixed when the firmware is built. The server cannot change them.
+#
+# Rules for flags:
 #   - An ID or a numeric value must never change its meaning or be reused after removal.
 #   - Unknown flags and values that are not listed here are ignored by the device.
 #   - Nothing that weakens security may become a flag (pairing, TLS, authentication).
@@ -36,3 +39,50 @@ flags:
     default: false
     expires_after: 1h
     description: Sends device logs to the configured server.
+
+# GPIO numbers by chip and by the device that is connected to them. The build uses the part of the
+# chip it is made for. A pin may be used only once per chip. After a change: build again, flash,
+# and move the wires as well, in Wokwi in diagram.json.
+pins:
+  # NodeMCU ESP-C3-32S-Kit: node master, also in Wokwi.
+  #   0, 1, 6, 7, 10  free
+  #   2, 8            must be high at reset, which the pull-up resistors of the display ensure;
+  #                   never a button or the encoder
+  #   3, 4, 5         RGB LED on the board; 18, 19 white LEDs. They pull an input low.
+  #   9               BOOT button on the board
+  #   11-17           never: flash memory
+  #   20, 21          USB console
+  esp32c3:
+    # One module with display, encoder and buttons; its own names are in the comments.
+    display: # SH1106 or SSD1306, I2C
+      sda: 8 # SDA
+      scl: 2 # SCL
+    encoder:
+      clock: 6 # TRA; swap with TRB if the knob turns the wrong way
+      data: 7 # TRB
+      button: 10 # PSH
+    buttons: # Connect to GND when pressed
+      confirm: 0 # CON, does the same as PSH
+      back: 1 # BAK
+
+  # ESP32 DevKitC V4: nodes master_lab and slave; the node master can be built for it as well.
+  #   6-11            never: flash memory
+  #   34-39           inputs without a pull-up resistor: not for encoder, buttons or outputs
+  #   16, 17          not available on WROVER modules, which have PSRAM
+  esp32:
+    display:
+      sda: 21
+      scl: 22
+    encoder:
+      clock: 16
+      data: 17
+      button: 18
+    buttons:
+      confirm: 26
+      back: 27
+    bench_uart: # See docs/lab/wiring.md
+      tx: 32
+      rx: 33
+    ultrasonic: # Node slave, HC-SR04
+      trigger: 25
+      echo: 34 # Through a voltage divider, never 5 V.

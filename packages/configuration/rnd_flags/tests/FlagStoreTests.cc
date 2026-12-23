@@ -11,9 +11,9 @@
 namespace
 {
     using namespace std::chrono_literals;
-    using configuration::rnd::FlagDefinition;
-    using configuration::rnd::FlagOverride;
-    using configuration::rnd::FlagOverrides;
+    using configuration::rnd_flags::FlagDefinition;
+    using configuration::rnd_flags::FlagOverride;
+    using configuration::rnd_flags::FlagOverrides;
 
     // Independent of rnd_flags.yaml, so editing that file cannot break these tests.
     constexpr std::array<std::uint8_t, 3U> LEVELS{1U, 5U, 9U};
@@ -26,7 +26,7 @@ namespace
 
     constexpr std::size_t LEVEL = 0U;
     constexpr std::size_t FEATURE = 1U;
-    using Store = configuration::rnd::FlagStore<DEFINITIONS>;
+    using Store = configuration::rnd_flags::FlagStore<DEFINITIONS>;
 
     FlagOverrides overrides(std::initializer_list<FlagOverride> items)
     {

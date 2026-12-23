@@ -9,7 +9,7 @@
 
 namespace
 {
-    using Text = foundation::FixedString<8U>;
+    using Text = foundation::core::FixedString<8U>;
 
     [[nodiscard]] bool unusedBytesAreZero(Text const &text)
     {

@@ -12,7 +12,7 @@ packages/           # Pure C++23 domain models, codecs, port interfaces (zero QP
 runtime/
   actors/common/    # Signals, Events, EventBus (compile-time payload binding), TimeTicks, Priority
   actors/*_ao/      # Thin QP/C++ Active Objects (SystemAO, DisplayAO, WiFiAO, ProvisioningAO, SensorAO)
-  composite_root/   # App (2 static QP event pools) + SystemOrchestrator (compile-time priority uniqueness)
+  application/      # App (2 static QP event pools) + SystemOrchestrator (compile-time priority uniqueness)
 platforms/esp32/    # Concrete BSP adapters (NVS, SSD1306, PCNT/ISR Input, WiFi, BLE Prov, TWDT, Logger)
 ```
 

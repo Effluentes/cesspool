@@ -1,10 +1,10 @@
 #pragma once
 
-#include <device/lifecycle/interface/SystemRestart.hh>
+#include <device/restart/interface/SystemRestart.hh>
 
 namespace esp32::device
 {
-    class SystemRestart final : public ::device::interface::SystemRestart
+    class SystemRestart final : public ::device::restart::interface::SystemRestart
     {
     public:
         void restart() noexcept override;

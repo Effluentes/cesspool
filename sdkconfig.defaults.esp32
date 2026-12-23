@@ -1,0 +1,3 @@
+# Added to sdkconfig.defaults by ESP-IDF when the chip is an ESP32.
+# Its Bluetooth controller also supports Bluetooth Classic, which is not needed.
+CONFIG_BTDM_CTRL_MODE_BLE_ONLY=y

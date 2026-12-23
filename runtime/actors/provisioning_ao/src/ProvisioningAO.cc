@@ -1,7 +1,7 @@
 #include <runtime/actors/provisioning_ao/ProvisioningAO.hh>
 
-#include <runtime/actors/common/EventBus.hh>
-#include <runtime/actors/common/TimeTicks.hh>
+#include <runtime/actors/messaging/EventBus.hh>
+#include <runtime/actors/messaging/TimeTicks.hh>
 
 #include <chrono>
 #include <utility>
@@ -11,7 +11,7 @@ namespace runtime::actors
     namespace
     {
         using namespace std::chrono_literals;
-        using connectivity::interface::WiFiDisconnectReason;
+        using connectivity::wifi::interface::WiFiDisconnectReason;
         using connectivity::provisioning::ProvisioningError;
 
         constexpr QP::QTimeEvtCtr WINDOW_STEP_TICKS = toQpTicks(1min);
@@ -44,8 +44,8 @@ namespace runtime::actors
 
     ProvisioningAO::ProvisioningAO(
         QP::QActive &networkAO,
-        connectivity::interface::ProvisioningTransport &transport,
-        security::interface::EntropySource &entropy,
+        connectivity::provisioning::interface::ProvisioningTransport &transport,
+        security::entropy::interface::EntropySource &entropy,
         observability::logs::LogEmitter logEmitter) noexcept
         : QP::QActive(Q_STATE_CAST(&ProvisioningAO::initial)),
           networkAO_(networkAO),

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <configuration/configuration/Configuration.hh>
+#include <configuration/settings/Configuration.hh>
 
 #include <algorithm>
 #include <array>
@@ -16,7 +16,7 @@
 // Write side (command) and read side (status) are deliberately separate models.
 namespace connectivity::provisioning
 {
-    using WifiCredentials = configuration::WifiConfiguration;
+    using WifiCredentials = configuration::settings::WifiConfiguration;
 
     inline constexpr std::uint8_t PROTOCOL_VERSION = 2U;
 
@@ -73,7 +73,7 @@ namespace connectivity::provisioning
         std::uint8_t requestId{0U};
         WifiCredentials credentials{};
         // Optional; empty selects the server built into the firmware, if there is one.
-        configuration::ServerUrl serverUrl{};
+        configuration::settings::ServerUrl serverUrl{};
     };
 
     // Query-side read model, exposed as a readable and notifiable characteristic.
@@ -92,8 +92,8 @@ namespace connectivity::provisioning
     //          ssid, password, serverUrl.
     inline constexpr std::size_t COMMAND_HEADER_SIZE = 6U;
     inline constexpr std::size_t MAX_COMMAND_SIZE =
-        COMMAND_HEADER_SIZE + configuration::MAX_WIFI_SSID_LENGTH + configuration::MAX_WIFI_PASSWORD_LENGTH +
-        configuration::MAX_SERVER_URL_LENGTH;
+        COMMAND_HEADER_SIZE + configuration::settings::MAX_WIFI_SSID_LENGTH + configuration::settings::MAX_WIFI_PASSWORD_LENGTH +
+        configuration::settings::MAX_SERVER_URL_LENGTH;
 
     // Status: version, phase, error, requestId, attempt.
     inline constexpr std::size_t STATUS_SIZE = 5U;
@@ -101,7 +101,7 @@ namespace connectivity::provisioning
 
     [[nodiscard]] constexpr bool isValidSsid(std::string_view ssid) noexcept
     {
-        return !ssid.empty() && ssid.size() <= configuration::MAX_WIFI_SSID_LENGTH;
+        return !ssid.empty() && ssid.size() <= configuration::settings::MAX_WIFI_SSID_LENGTH;
     }
 
     // Open network, WPA2/WPA3 passphrase (8..63 printable ASCII) or raw 64-digit hex PSK.
@@ -111,7 +111,7 @@ namespace connectivity::provisioning
         {
             return true;
         }
-        if (password.size() == configuration::MAX_WIFI_PASSWORD_LENGTH)
+        if (password.size() == configuration::settings::MAX_WIFI_PASSWORD_LENGTH)
         {
             return std::ranges::all_of(
                 password,
@@ -120,7 +120,7 @@ namespace connectivity::provisioning
                     return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F');
                 });
         }
-        return password.size() >= 8U && password.size() < configuration::MAX_WIFI_PASSWORD_LENGTH &&
+        return password.size() >= 8U && password.size() < configuration::settings::MAX_WIFI_PASSWORD_LENGTH &&
                std::ranges::all_of(password, [](char ch) noexcept { return ch >= ' ' && ch <= '~'; });
     }
 
@@ -166,7 +166,7 @@ namespace connectivity::provisioning
         {
             return std::unexpected(ProvisioningError::invalidPassword);
         }
-        if ((!serverUrl.empty() && !configuration::isValidServerUrl(serverUrl)) ||
+        if ((!serverUrl.empty() && !configuration::settings::isValidServerUrl(serverUrl)) ||
             !command.serverUrl.assign(serverUrl))
         {
             return std::unexpected(ProvisioningError::invalidServerUrl);

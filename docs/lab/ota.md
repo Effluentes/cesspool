@@ -54,7 +54,7 @@ the candidate needs rollback support, **not** the downloader.
 ## Exercise the update
 
 - Wait for Wi-Fi and `BENCH OTA armed` about ten seconds after startup. Press and release the
-  physical **HOME** button three times within the 60-second window. There is one attempt per boot;
+  physical **BACK** button three times within the 60-second window. There is one attempt per boot;
   no automatic retry. Only a confirmed installer can arm. Without the presses there is no fetch.
 - A static worker verifies the current image as a rollback target, streams the inactive slot,
   checks the pinned digest and requires IDF signature verification before selection and restart.

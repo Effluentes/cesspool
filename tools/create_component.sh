@@ -27,11 +27,11 @@ if [ -z "$CESSPOOL_DIR" ]; then
 fi
 
 # Extract the relative path from cesspool to the target component directory
-# Example: packages/composite_root/app
+# Example: packages/cloud/device_api
 FULL_RELATIVE="${TARGET_DIR#$CESSPOOL_DIR/}"
 
 # Strip the first directory layer (e.g., "packages/" or "runtime/")
-# Example result: composite_root/app
+# Example result: cloud/device_api
 RELATIVE_PATH_FROM_CESSPOOL="${FULL_RELATIVE#*/}"
 
 # 2. Create directory structure

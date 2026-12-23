@@ -1,6 +1,6 @@
 add_subdirectory(cloud_sync_ao)
-add_subdirectory(common)
 add_subdirectory(display_ao)
+add_subdirectory(messaging)
 add_subdirectory(provisioning_ao)
 add_subdirectory(system_ao)
 add_subdirectory(wifi_ao)

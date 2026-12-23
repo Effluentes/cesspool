@@ -104,14 +104,21 @@ This is a simplified view. The complete transition tables are in the [`SystemAO`
 
 ## Hardware
 
-The reference target is an ESP32 DevKitC v4.
+The master runs on a NodeMCU ESP-C3-32S-Kit (ESP32-C3, 4 MB flash). It can also be built for an ESP32 DevKitC V4.
 
-| Peripheral | Connection |
-|---|---|
-| SSD1306 128×64 OLED (I²C, `0x3C`) | `SDA` GPIO21, `SCL` GPIO22 |
-| KY-040 rotary encoder | `CLK` GPIO16, `DT` GPIO17, `SW` GPIO18 |
-| `HOME` button | GPIO26, internal pull-up |
-| `BACK` button | GPIO27, internal pull-up |
+Display, knob and buttons are one module (1.3 inch OLED with EC11 encoder, 65 × 35 mm). Power it with 3.3 V.
+
+| Module | ESP-C3-32S-Kit | Function |
+|---|---|---|
+| `SDA`, `SCL` | GPIO8, GPIO2 | SH1106 display, I²C address `0x3C` |
+| `TRA`, `TRB` | GPIO6, GPIO7 | Knob |
+| `PSH` | GPIO10 | Press the knob: confirm |
+| `CON` | GPIO0 | `CONFIRM` button, same function |
+| `BAK` | GPIO1 | `BACK` button; in the main menu it opens the home screen |
+
+For a display with an SSD1306 controller, switch off `CESSPOOL_DISPLAY_SH1106` in `idf.py menuconfig`. The simulator does this itself, because Wokwi has only the SSD1306.
+
+The pins of both boards are defined in the section `pins` of [`rnd_flags.yaml`](./rnd_flags.yaml) and compiled into the firmware. After a change, move the wires in `diagram.json` as well.
 
 The same circuit is described in [`diagram.json`](./diagram.json) for the [Wokwi](https://wokwi.com/) simulator.
 
@@ -119,7 +126,7 @@ The same circuit is described in [`diagram.json`](./diagram.json) for the [Wokwi
 
 ### Prerequisites
 
-- ESP-IDF 6.1.1 with the ESP32 toolchain, or Docker with a Dev Containers-compatible editor
+- ESP-IDF 6.1.1 with the ESP32-C3 toolchain, or Docker with a Dev Containers-compatible editor
 - Network access for the first build, which downloads QP/C++
 
 The [dev container](./.devcontainer/devcontainer.json) is the quickest way to start: open the repository in your editor and choose **Dev Containers: Reopen in Container**. It is based on the official `espressif/idf` image and includes the ESP32 toolchain, host compiler, clangd, clang-format and clang-tidy.
@@ -133,6 +140,8 @@ From the repository root, in a shell with the ESP-IDF environment loaded:
 ```bash
 idf.py build
 ```
+
+The chip comes from `sdkconfig.defaults`. If `sdkconfig` was created for another chip, run `idf.py set-target esp32c3` once; it replaces `sdkconfig` and clears the build directory.
 
 ### Flash and monitor
 
@@ -193,13 +202,13 @@ To run a subset after building, pass a test name or tag:
 ├── cesspool/             Entry points: master (product), master_lab, slave and master_linux (lab)
 ├── runtime/
 │   ├── actors/           Active Objects, signals, events and typed event bus
-│   └── composite_root/   Application startup and actor orchestration
+│   └── application/      Application startup and actor orchestration
 ├── packages/             Platform-agnostic domain models and port interfaces
 ├── platforms/esp32/      ESP-IDF implementations of the ports, Wokwi firmware build
 ├── tests/                Host test project
 ├── cmake/                Build helpers and compiler flags
 ├── docs/                 Architecture, decision records and backlog
-├── rnd_flags.yaml        Flags that can be changed on a running device
+├── rnd_flags.yaml        R&D flags and the pins of the boards
 ├── diagram.json          Wokwi circuit
 └── wokwi.toml            Wokwi firmware configuration
 ```

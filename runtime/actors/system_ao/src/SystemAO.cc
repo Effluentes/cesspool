@@ -1,8 +1,8 @@
 #include <runtime/actors/system_ao/SystemAO.hh>
 
-#include <configuration/configuration/DeviceCredentialGenerator.hh>
-#include <runtime/actors/common/EventBus.hh>
-#include <runtime/actors/common/TimeTicks.hh>
+#include <device/identity/DeviceCredentialGenerator.hh>
+#include <runtime/actors/messaging/EventBus.hh>
+#include <runtime/actors/messaging/TimeTicks.hh>
 
 #include <chrono>
 #include <cstddef>
@@ -25,9 +25,9 @@ namespace runtime::actors
     SystemAO::SystemAO(
         QP::QActive &provisioningAO,
         QP::QActive &networkAO,
-        configuration::interface::ConfigurationStore &configStore,
-        device::interface::SystemRestart &systemRestart,
-        security::interface::EntropySource &entropy,
+        configuration::settings::interface::ConfigurationStore &configStore,
+        device::restart::interface::SystemRestart &systemRestart,
+        security::entropy::interface::EntropySource &entropy,
         observability::logs::LogEmitter logEmitter) noexcept
         : QP::QActive(Q_STATE_CAST(&SystemAO::initial)),
           provisioningAO_(provisioningAO),
@@ -87,7 +87,7 @@ namespace runtime::actors
             updatedConfiguration.serverUrl != activeConfiguration_.serverUrl)
         {
             // Each server gets its own secret: one server cannot impersonate us at another.
-            updatedConfiguration.deviceCredential = configuration::generateDeviceCredential(entropy_);
+            updatedConfiguration.deviceCredential = device::identity::generateDeviceCredential(entropy_);
         }
         if (!configStore_.writeConfiguration(updatedConfiguration).has_value())
         {
@@ -108,7 +108,7 @@ namespace runtime::actors
             return;
         }
         auto updatedConfiguration = activeConfiguration_;
-        updatedConfiguration.deviceCredential = configuration::generateDeviceCredential(entropy_);
+        updatedConfiguration.deviceCredential = device::identity::generateDeviceCredential(entropy_);
         if (!configStore_.writeConfiguration(updatedConfiguration).has_value())
         {
             // Without a stored identity the device works locally and stays off the server.
@@ -135,7 +135,7 @@ namespace runtime::actors
         const auto configuration = configStore_.readConfiguration();
         if (!configuration.has_value())
         {
-            if (configuration.error() == configuration::interface::ConfigReaderError::storageError)
+            if (configuration.error() == configuration::settings::interface::ConfigReaderError::storageError)
             {
                 logger_.error("Configuration storage read failed");
                 return ConfigLoadResult::storageError;
@@ -380,7 +380,7 @@ namespace runtime::actors
         case Signals::CONFIG_CHANGED_SIG:
         {
             auto const &preferences = Q_EVT_CAST(PreferencesEvt)->preferences;
-            if (!configuration::isValid(preferences))
+            if (!configuration::settings::isValid(preferences))
             {
                 logger_.warn("Ignoring invalid preferences");
                 return Q_HANDLED();

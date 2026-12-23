@@ -1,7 +1,7 @@
 #include <runtime/actors/cloud_sync_ao/CloudSyncAO.hh>
 
-#include <runtime/actors/common/EventBus.hh>
-#include <runtime/actors/common/TimeTicks.hh>
+#include <runtime/actors/messaging/EventBus.hh>
+#include <runtime/actors/messaging/TimeTicks.hh>
 
 #include <algorithm>
 #include <array>
@@ -30,7 +30,7 @@ namespace runtime::actors
         constexpr std::size_t REQUEST_BUFFER_SIZE = 128U;
         constexpr std::size_t MAX_RESPONSE_FORMATS = 4U;
 
-        using configuration::rnd::LogLevel;
+        using configuration::rnd_flags::LogLevel;
         using observability::logs::Severity;
 
         [[nodiscard]] constexpr Severity toSeverity(LogLevel level) noexcept
@@ -47,11 +47,11 @@ namespace runtime::actors
     } // namespace
 
     CloudSyncAO::CloudSyncAO(
-        cloud::interface::HttpsClient &https,
-        cloud::interface::PayloadCodec const &codec,
-        security::interface::EntropySource &entropy,
-        cloud::DeviceId const &deviceId,
-        configuration::ServerUrl const &defaultServerUrl,
+        cloud::device_api::interface::HttpsClient &https,
+        cloud::device_api::interface::PayloadCodec const &codec,
+        security::entropy::interface::EntropySource &entropy,
+        device::identity::DeviceId const &deviceId,
+        configuration::settings::ServerUrl const &defaultServerUrl,
         observability::logs::LogEmitter logEmitter,
         observability::logs::interface::LogSource *logSource) noexcept
         : QP::QActive(Q_STATE_CAST(&CloudSyncAO::initial)),
@@ -72,7 +72,7 @@ namespace runtime::actors
 
     // Listener callbacks run on the network task: decode there, then enqueue plain data.
     // A dropped event is recovered by requestTimer_.
-    void CloudSyncAO::onResponse(cloud::interface::HttpsResponse const &response) noexcept
+    void CloudSyncAO::onResponse(cloud::device_api::interface::HttpsResponse const &response) noexcept
     {
         if (requestKind_.load() == RequestKind::logs)
         {
@@ -98,7 +98,7 @@ namespace runtime::actors
         (void)bus::tryPost<Signals::CLOUD_REQUEST_FAILED_SIG>(*this, nullptr, PROGRESS_MARGIN);
     }
 
-    void CloudSyncAO::onFailure(cloud::interface::HttpsError) noexcept
+    void CloudSyncAO::onFailure(cloud::device_api::interface::HttpsError) noexcept
     {
         (void)bus::tryPost<Signals::CLOUD_REQUEST_FAILED_SIG>(*this, nullptr, PROGRESS_MARGIN);
     }
@@ -106,13 +106,13 @@ namespace runtime::actors
     bool CloudSyncAO::selectServer(ServerSelectedEvt const &server) noexcept
     {
         const auto baseUrl = server.url.empty() ? defaultServerUrl_.view() : server.url.view();
-        const auto endpoint = cloud::makeConfigurationEndpoint(baseUrl);
+        const auto endpoint = cloud::device_api::makeConfigurationEndpoint(baseUrl);
         if (endpoint == endpoint_ && server.credential == credential_)
         {
             return false;
         }
         endpoint_ = endpoint;
-        logsEndpoint_ = cloud::makeLogsEndpoint(baseUrl);
+        logsEndpoint_ = cloud::device_api::makeLogsEndpoint(baseUrl);
         // Flags and collected logs belong to the previous server.
         synchronizeFlags({});
         logUpload_.restart();
@@ -140,7 +140,7 @@ namespace runtime::actors
         std::span<std::byte const> body) noexcept
     {
         requestKind_ = kind;
-        const auto authorization = cloud::makeAuthorization(credential_);
+        const auto authorization = cloud::device_api::makeAuthorization(credential_);
         return https_
             .post(
                 {.url = url,
@@ -171,7 +171,7 @@ namespace runtime::actors
             std::span{buffer}.first(*size));
     }
 
-    void CloudSyncAO::synchronizeFlags(configuration::rnd::FlagOverrides const &overrides) noexcept
+    void CloudSyncAO::synchronizeFlags(configuration::rnd_flags::FlagOverrides const &overrides) noexcept
     {
         if (flags_.synchronize(overrides))
         {
@@ -189,21 +189,21 @@ namespace runtime::actors
 
     void CloudSyncAO::applyFlags() noexcept
     {
-        using configuration::rnd::FlagId;
+        using configuration::rnd_flags::FlagId;
 
-        const auto level = configuration::rnd::flagValue<FlagId::logLevel>(flags_);
+        const auto level = configuration::rnd_flags::flagValue<FlagId::logLevel>(flags_);
         logEmitter_.setMinSeverity(toSeverity(level));
 
-        logUpload_.setEnabled(configuration::rnd::flagValue<FlagId::logUpload>(flags_));
+        logUpload_.setEnabled(configuration::rnd_flags::flagValue<FlagId::logUpload>(flags_));
         logger_.info(
             "R&D flags: log_level={} log_upload={}", std::to_underlying(level), logUpload_.enabled());
     }
 
-    void CloudSyncAO::applyResponse(cloud::ConfigurationResponse const &response) noexcept
+    void CloudSyncAO::applyResponse(cloud::device_api::ConfigurationResponse const &response) noexcept
     {
         // Only the owner of the device may change its behavior.
-        const bool owned = response.kind != cloud::ResponseKind::awaitingClaim;
-        synchronizeFlags(owned ? response.flags : configuration::rnd::FlagOverrides{});
+        const bool owned = response.kind != cloud::device_api::ResponseKind::awaitingClaim;
+        synchronizeFlags(owned ? response.flags : configuration::rnd_flags::FlagOverrides{});
         logUpload_.resume();
         if (!owned)
         {
@@ -219,7 +219,7 @@ namespace runtime::actors
             claimShown_ = false;
             bus::publish<Signals::DISPLAY_DEVICE_CLAIMED_SIG>(this);
         }
-        if (response.kind == cloud::ResponseKind::configured && response.revision != request_.knownRevision)
+        if (response.kind == cloud::device_api::ResponseKind::configured && response.revision != request_.knownRevision)
         {
             logger_.info("Applying server configuration (revision={})", response.revision);
             pendingRevision_ = response.revision;
@@ -230,7 +230,7 @@ namespace runtime::actors
         }
     }
 
-    void CloudSyncAO::confirmRevision(configuration::UserPreferences const &persisted) noexcept
+    void CloudSyncAO::confirmRevision(configuration::settings::UserPreferences const &persisted) noexcept
     {
         if (pendingRevision_ != 0U && persisted == pendingPreferences_)
         {

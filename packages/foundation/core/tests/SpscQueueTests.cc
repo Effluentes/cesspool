@@ -4,7 +4,7 @@
 
 TEST_CASE("A full SPSC queue refuses new entries and keeps the order", "[foundation][unit]")
 {
-    foundation::SpscQueue<int, 2U> queue;
+    foundation::core::SpscQueue<int, 2U> queue;
     REQUIRE(queue.push(1));
     REQUIRE(queue.push(2));
     REQUIRE_FALSE(queue.push(3));

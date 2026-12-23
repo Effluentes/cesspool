@@ -3,7 +3,7 @@ idf_component_register(
   SRCS src/main.cc src/QpHooks.cc
   PRIV_INCLUDE_DIRS include
   REQUIRES ble_provisioning
-           configuration
+           configuration_store
            device
            display
            esp_timer
@@ -15,8 +15,13 @@ idf_component_register(
            simulated_provisioning
            wifi_station)
 target_link_libraries(
-  ${COMPONENT_LIB} PRIVATE cloud::configuration_sync composite_root::app composite_root::system_orchestrator
-                           observability::logs qpcpp)
+  ${COMPONENT_LIB}
+  PRIVATE application::app
+          application::system_orchestrator
+          cloud::device_api
+          device::identity
+          observability::logs
+          qpcpp)
 if(CESSPOOL_ACTOR_WATCHDOG)
   target_sources(${COMPONENT_LIB} PRIVATE src/ActorWatchdog.cc)
 endif()

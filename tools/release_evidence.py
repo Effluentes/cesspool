@@ -155,9 +155,9 @@ def release(args, out, tools):
     build = args.build_dir.resolve()
     description = artifact(build / "project_description.json")
     project = json.loads(description.read_text(encoding="utf-8"))
-    require(project["project_name"] == "cesspool" and project["target"] == "esp32"
+    require(project["project_name"] == "cesspool" and project["target"] == "esp32c3"
             and Path(project["project_path"]).resolve() == ROOT and Path(project["build_dir"]).resolve() == build,
-            "Expected this checkout's ESP32 cesspool build")
+            "Expected this checkout's ESP32-C3 cesspool build")
     config = artifact(Path(project["config_file"]))
     settings = set(config.read_text(encoding="utf-8").splitlines())
     require("CONFIG_CESSPOOL_SIMULATOR=y" not in settings and "CONFIG_PARTITION_TABLE_CUSTOM=y" in settings
@@ -184,8 +184,8 @@ def release(args, out, tools):
     require("SPDXVersion: SPDX-" in spdx and "PackageName:" in spdx, "Expected an SPDX tag/value SBOM")
     summary = json.loads(artifact(size).read_text(encoding="utf-8"))
     layout = {region["name"]: region["used"] for region in summary["layout"]}
-    measurements = {"signed_flash_bytes": firmware["bytes"], "dram_bytes": layout["DRAM"],
-                    "iram_bytes": layout["IRAM"]}
+    # Data and code share one RAM on the ESP32-C3; the report calls it DRAM.
+    measurements = {"signed_flash_bytes": firmware["bytes"], "ram_bytes": layout["DRAM"]}
     require(all(type(n) is int and n > 0 for n in measurements.values()), "Invalid flash/RAM measurements")
     result = {"project_version": project["project_version"], "target": project["target"],
               "idf_revision": project["git_revision"], "inputs_sha256": hashes, "firmware": firmware,

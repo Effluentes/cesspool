@@ -1,7 +1,7 @@
 #include <runtime/actors/wifi_ao/WiFiAO.hh>
 
-#include <runtime/actors/common/EventBus.hh>
-#include <runtime/actors/common/TimeTicks.hh>
+#include <runtime/actors/messaging/EventBus.hh>
+#include <runtime/actors/messaging/TimeTicks.hh>
 
 #include <chrono>
 #include <utility>
@@ -11,7 +11,7 @@ namespace runtime::actors
     namespace
     {
         using namespace std::chrono_literals;
-        using connectivity::interface::WiFiDisconnectReason;
+        using connectivity::wifi::interface::WiFiDisconnectReason;
 
         constexpr QP::QTimeEvtCtr CONNECT_TIMEOUT_TICKS = toQpTicks(20s);
         constexpr QP::QTimeEvtCtr IMMEDIATE_TICKS = toQpTicks(1ms);
@@ -22,8 +22,8 @@ namespace runtime::actors
     } // namespace
 
     WiFiAO::WiFiAO(
-        connectivity::interface::WiFi &wifi,
-        security::interface::EntropySource &entropy,
+        connectivity::wifi::interface::WiFi &wifi,
+        security::entropy::interface::EntropySource &entropy,
         observability::logs::LogEmitter logEmitter) noexcept
         : QP::QActive(Q_STATE_CAST(&WiFiAO::initial)),
           wifi_(wifi),

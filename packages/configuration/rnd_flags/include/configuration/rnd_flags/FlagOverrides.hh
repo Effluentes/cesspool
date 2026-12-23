@@ -6,7 +6,7 @@
 #include <span>
 #include <type_traits>
 
-namespace configuration::rnd
+namespace configuration::rnd_flags
 {
     // Raw request from the server; not validated yet, the flag may be unknown to this firmware.
     struct FlagOverride
@@ -47,4 +47,4 @@ namespace configuration::rnd
 
     static_assert(std::is_trivially_copyable_v<FlagOverrides>);
     static_assert(std::is_trivially_destructible_v<FlagOverrides>);
-} // namespace configuration::rnd
+} // namespace configuration::rnd_flags

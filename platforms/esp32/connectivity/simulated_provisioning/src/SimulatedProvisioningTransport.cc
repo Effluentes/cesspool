@@ -29,7 +29,7 @@ namespace esp32::connectivity
     }
 
     void SimulatedProvisioningTransport::setListener(
-        ::connectivity::interface::ProvisioningTransportListener &listener) noexcept
+        ::connectivity::provisioning::interface::ProvisioningTransportListener &listener) noexcept
     {
         listener_ = &listener;
     }

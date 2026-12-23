@@ -2,11 +2,11 @@
 #include <esp32/observability/ConsoleSink.hh>
 #include <foundation/core/LibraryFeatures.hh>
 #include <foundation/core/SpscQueue.hh>
-#include <monitoring/level/BenchText.hh>
+#include <monitoring/bench/BenchText.hh>
 #include <monitoring/level/interface/TelemetryPort.hh>
 #include <observability/logs/Logger.hh>
 #include <observability/logs/Scopes.hh>
-#include <runtime/composite_root/telemetry_app/TelemetryApp.hh>
+#include <runtime/application/telemetry_app/TelemetryApp.hh>
 
 #include <atomic>
 #include <chrono>
@@ -20,6 +20,7 @@
 namespace
 {
     using namespace monitoring::level;
+    namespace bench = monitoring::bench;
 
     struct Delivery
     {
@@ -44,7 +45,7 @@ namespace
             }
         }
 
-        foundation::SpscQueue<Delivery, 8U> pending{};
+        foundation::core::SpscQueue<Delivery, 8U> pending{};
         std::atomic<std::uint32_t> drops{};
     };
 } // namespace
@@ -55,7 +56,7 @@ extern "C" void app_main()
     static esp32::observability::ConsoleSink sink{clock};
     observability::logs::Logger const logger{
         observability::logs::scopes::BENCH, observability::logs::LogEmitter::bind(sink)};
-    auto const &features = foundation::LIBRARY_FEATURES;
+    auto const &features = foundation::core::LIBRARY_FEATURES;
     logger.info("expected={} mdspan={} inplace_vector={}",
                 features.expected, features.mdspan, features.inplaceVector);
     logger.info("start_lifetime_as={} reflection={}", features.startLifetime, features.reflection);
@@ -66,7 +67,7 @@ extern "C" void app_main()
         return;
     }
     static BenchPort port;
-    static runtime::composite_root::TelemetryApp app{port};
+    static runtime::application::TelemetryApp app{port};
     app.run();
 
     bench::Line line;

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <cloud/configuration_sync/interface/HttpsClient.hh>
+#include <cloud/device_api/interface/HttpsClient.hh>
 #include <observability/logs/Logger.hh>
 #include <observability/logs/Scopes.hh>
 
@@ -19,19 +19,19 @@ struct esp_http_client_event;
 namespace esp32::cloud
 {
     // HTTPS adapter over esp_http_client. The blocking exchange runs on a private worker task.
-    class EspHttpsClient final : public ::cloud::interface::HttpsClient
+    class EspHttpsClient final : public ::cloud::device_api::interface::HttpsClient
     {
     public:
-        using Error = ::cloud::interface::HttpsError;
+        using Error = ::cloud::device_api::interface::HttpsError;
 
         explicit EspHttpsClient(::observability::logs::LogEmitter logEmitter = {}) noexcept;
 
         EspHttpsClient(EspHttpsClient const &) = delete;
         EspHttpsClient &operator=(EspHttpsClient const &) = delete;
 
-        void setListener(::cloud::interface::HttpsListener &listener) noexcept override;
+        void setListener(::cloud::device_api::interface::HttpsListener &listener) noexcept override;
         [[nodiscard]] std::expected<void, Error> post(
-            ::cloud::interface::HttpsRequest const &request) noexcept override;
+            ::cloud::device_api::interface::HttpsRequest const &request) noexcept override;
         // A cancelled exchange still occupies the worker until it ends; post() returns BUSY
         // for that time.
         void cancel() noexcept override;
@@ -49,10 +49,10 @@ namespace esp32::cloud
         static esp_err_t onHttpEvent(esp_http_client_event *event);
 
         void runWorker() noexcept;
-        [[nodiscard]] std::expected<::cloud::interface::HttpsResponse, Error> exchange() noexcept;
+        [[nodiscard]] std::expected<::cloud::device_api::interface::HttpsResponse, Error> exchange() noexcept;
 
         ::observability::logs::Logger logger_;
-        ::cloud::interface::HttpsListener *listener_{nullptr};
+        ::cloud::device_api::interface::HttpsListener *listener_{nullptr};
 
         TaskHandle_t worker_{nullptr};
         StaticTask_t workerControl_{};

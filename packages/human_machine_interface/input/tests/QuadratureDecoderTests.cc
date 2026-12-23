@@ -7,7 +7,7 @@
 
 namespace
 {
-    using human_machine_interface::QuadratureDecoder;
+    using human_machine_interface::input::QuadratureDecoder;
 
     // Levels of the clock and data outputs.
     using Levels = std::pair<bool, bool>;

@@ -6,7 +6,7 @@
 #include <string_view>
 #include <type_traits>
 
-namespace foundation
+namespace foundation::core
 {
     // Text of limited length without heap memory. Not null-terminated when full.
     template <std::size_t Capacity>
@@ -71,4 +71,4 @@ namespace foundation
 
     static_assert(std::is_trivially_copyable_v<FixedString<32U>>);
     static_assert(std::is_trivially_destructible_v<FixedString<32U>>);
-} // namespace foundation
+} // namespace foundation::core

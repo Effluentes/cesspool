@@ -1,5 +1,7 @@
 #include <esp32/measurement/Ultrasonic.hh>
 
+#include <esp32/board/Pins.hh>
+
 #include <driver/gpio.h>
 #include <esp_rom_sys.h>
 #include <esp_timer.h>
@@ -8,8 +10,11 @@ namespace esp32::measurement
 {
     namespace
     {
-        constexpr auto TRIGGER = static_cast<gpio_num_t>(Ultrasonic::TRIGGER_PIN);
-        constexpr auto ECHO = static_cast<gpio_num_t>(Ultrasonic::ECHO_PIN);
+        constexpr auto TRIGGER = board::ULTRASONIC_TRIGGER_PIN;
+        constexpr auto ECHO = board::ULTRASONIC_ECHO_PIN;
+        static_assert(
+            GPIO_IS_VALID_OUTPUT_GPIO(TRIGGER),
+            "rnd_flags.yaml: ultrasonic.trigger needs a pin that can be an output");
 
         [[nodiscard]] std::optional<std::int64_t> waitForEcho(int target, std::int64_t deadline) noexcept
         {
@@ -32,13 +37,13 @@ namespace esp32::measurement
     bool Ultrasonic::init() const noexcept
     {
         gpio_config_t config{};
-        config.pin_bit_mask = std::uint64_t{1U} << ECHO_PIN;
+        config.pin_bit_mask = std::uint64_t{1U} << ECHO;
         config.mode = GPIO_MODE_INPUT;
         if (gpio_config(&config) != ESP_OK || gpio_set_level(TRIGGER, 0U) != ESP_OK)
         {
             return false;
         }
-        config.pin_bit_mask = std::uint64_t{1U} << TRIGGER_PIN;
+        config.pin_bit_mask = std::uint64_t{1U} << TRIGGER;
         config.mode = GPIO_MODE_OUTPUT;
         return gpio_config(&config) == ESP_OK;
     }

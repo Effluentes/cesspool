@@ -1,12 +1,12 @@
 #pragma once
 
-#include <cloud/configuration_sync/BinaryPayloadCodec.hh>
-#include <cloud/configuration_sync/Endpoint.hh>
-#include <cloud/configuration_sync/interface/HttpsClient.hh>
-#include <configuration/configuration/interface/ConfigurationStore.hh>
+#include <cloud/device_api/BinaryPayloadCodec.hh>
+#include <cloud/device_api/Endpoint.hh>
+#include <cloud/device_api/interface/HttpsClient.hh>
+#include <configuration/settings/interface/ConfigurationStore.hh>
 #include <connectivity/provisioning/interface/ProvisioningTransport.hh>
 #include <connectivity/wifi/interface/WiFi.hh>
-#include <device/lifecycle/interface/SystemRestart.hh>
+#include <device/restart/interface/SystemRestart.hh>
 #include <human_machine_interface/display/interface/Display.hh>
 #include <human_machine_interface/input/interface/InputDevice.hh>
 #include <sct/VirtualClock.hh>
@@ -30,7 +30,7 @@
 // Virtual counterparts of every external device, with switches for fault injection.
 namespace sct
 {
-    class VirtualEntropy final : public security::interface::EntropySource
+    class VirtualEntropy final : public security::entropy::interface::EntropySource
     {
     public:
         std::uint32_t next() noexcept override
@@ -42,14 +42,14 @@ namespace sct
         std::mt19937 engine_{20261223U}; // Fixed seed: reproducible, never for production.
     };
 
-    class VirtualDisplay final : public human_machine_interface::interface::Display
+    class VirtualDisplay final : public human_machine_interface::display::interface::Display
     {
     public:
-        using Screen = human_machine_interface::interface::DisplayScreen;
+        using Screen = human_machine_interface::display::interface::DisplayScreen;
 
         void showScreen(
             Screen value,
-            human_machine_interface::interface::DisplayContent const &content,
+            human_machine_interface::display::interface::DisplayContent const &content,
             std::uint8_t) override
         {
             const auto copy = [](char const *text) { return std::string{text != nullptr ? text : ""}; };
@@ -70,13 +70,13 @@ namespace sct
         std::function<void()> onChange{};
     };
 
-    class VirtualInput final : public human_machine_interface::interface::InputDevice
+    class VirtualInput final : public human_machine_interface::input::interface::InputDevice
     {
     public:
-        using Event = human_machine_interface::interface::InputEvent;
-        using Error = human_machine_interface::interface::InputError;
+        using Event = human_machine_interface::input::interface::InputEvent;
+        using Error = human_machine_interface::input::interface::InputError;
 
-        void setListener(human_machine_interface::interface::InputListener &listener) noexcept override
+        void setListener(human_machine_interface::input::interface::InputListener &listener) noexcept override
         {
             listener_ = &listener;
         }
@@ -96,17 +96,17 @@ namespace sct
         }
 
     private:
-        human_machine_interface::interface::InputListener *listener_{nullptr};
+        human_machine_interface::input::interface::InputListener *listener_{nullptr};
         bool started_{false};
     };
 
-    class VirtualStorage final : public configuration::interface::ConfigurationStore
+    class VirtualStorage final : public configuration::settings::interface::ConfigurationStore
     {
     public:
-        using ReadError = configuration::interface::ConfigReaderError;
-        using WriteError = configuration::interface::ConfigWriterError;
+        using ReadError = configuration::settings::interface::ConfigReaderError;
+        using WriteError = configuration::settings::interface::ConfigWriterError;
 
-        std::expected<configuration::Configuration, ReadError> readConfiguration() override
+        std::expected<configuration::settings::Configuration, ReadError> readConfiguration() override
         {
             if (!stored.has_value())
             {
@@ -116,7 +116,7 @@ namespace sct
         }
 
         std::expected<void, WriteError> writeConfiguration(
-            configuration::Configuration const &configuration) override
+            configuration::settings::Configuration const &configuration) override
         {
             if (failWrites)
             {
@@ -133,12 +133,12 @@ namespace sct
             return {};
         }
 
-        std::optional<configuration::Configuration> stored{};
+        std::optional<configuration::settings::Configuration> stored{};
         std::size_t writeCount{0U};
         bool failWrites{false};
     };
 
-    class VirtualRestart final : public device::interface::SystemRestart
+    class VirtualRestart final : public device::restart::interface::SystemRestart
     {
     public:
         void restart() noexcept override
@@ -150,15 +150,15 @@ namespace sct
     };
 
     // Station driver plus the access point it can see.
-    class VirtualWiFi final : public connectivity::interface::WiFi
+    class VirtualWiFi final : public connectivity::wifi::interface::WiFi
     {
     public:
-        using Error = connectivity::interface::WiFiError;
-        using Reason = connectivity::interface::WiFiDisconnectReason;
+        using Error = connectivity::wifi::interface::WiFiError;
+        using Reason = connectivity::wifi::interface::WiFiDisconnectReason;
 
         explicit VirtualWiFi(VirtualClock &clock) : clock_{clock} {}
 
-        void setListener(connectivity::interface::WiFiListener &listener) noexcept override
+        void setListener(connectivity::wifi::interface::WiFiListener &listener) noexcept override
         {
             listener_ = &listener;
         }
@@ -244,21 +244,21 @@ namespace sct
         }
 
         VirtualClock &clock_;
-        connectivity::interface::WiFiListener *listener_{nullptr};
+        connectivity::wifi::interface::WiFiListener *listener_{nullptr};
         std::uint64_t generation_{0U};
         bool started_{false};
         bool connected_{false};
     };
 
     // Bluetooth peripheral together with the phone application talking to it.
-    class VirtualPhone final : public connectivity::interface::ProvisioningTransport
+    class VirtualPhone final : public connectivity::provisioning::interface::ProvisioningTransport
     {
     public:
-        using Error = connectivity::interface::ProvisioningTransportError;
+        using Error = connectivity::provisioning::interface::ProvisioningTransportError;
         using Status = connectivity::provisioning::ProvisioningStatus;
 
         // Peripheral side, driven by ProvisioningAO.
-        void setListener(connectivity::interface::ProvisioningTransportListener &listener) noexcept override
+        void setListener(connectivity::provisioning::interface::ProvisioningTransportListener &listener) noexcept override
         {
             listener_ = &listener;
         }
@@ -365,7 +365,7 @@ namespace sct
         bool failStart{false};
 
     private:
-        connectivity::interface::ProvisioningTransportListener *listener_{nullptr};
+        connectivity::provisioning::interface::ProvisioningTransportListener *listener_{nullptr};
         connectivity::provisioning::PairingPasskey passkey_{};
         std::uint8_t requestId_{0U};
         bool advertising_{false};
@@ -373,22 +373,22 @@ namespace sct
     };
 
     // HTTPS client plus the backend behind it. Exercises the real wire format both ways.
-    class VirtualBackend final : public cloud::interface::HttpsClient
+    class VirtualBackend final : public cloud::device_api::interface::HttpsClient
     {
     public:
-        using Error = cloud::interface::HttpsError;
+        using Error = cloud::device_api::interface::HttpsError;
 
         VirtualBackend(VirtualClock &clock, VirtualWiFi const &wifi) : clock_{clock}, wifi_{wifi} {}
 
-        void setListener(cloud::interface::HttpsListener &listener) noexcept override
+        void setListener(cloud::device_api::interface::HttpsListener &listener) noexcept override
         {
             listener_ = &listener;
         }
 
-        std::expected<void, Error> post(cloud::interface::HttpsRequest const &request) noexcept override
+        std::expected<void, Error> post(cloud::device_api::interface::HttpsRequest const &request) noexcept override
         {
             using namespace std::chrono_literals;
-            if (request.url.ends_with(cloud::LOGS_PATH))
+            if (request.url.ends_with(cloud::device_api::LOGS_PATH))
             {
                 return postLogs(request);
             }
@@ -433,8 +433,8 @@ namespace sct
 
         // Reference server policy: identity is the credential; the device ID is ignored.
         // A real server compares SHA-256 hashes instead of keeping the credential.
-        [[nodiscard]] cloud::ConfigurationResponse answer(
-            std::string const &authorization, cloud::ConfigurationRequest const &request)
+        [[nodiscard]] cloud::device_api::ConfigurationResponse answer(
+            std::string const &authorization, cloud::device_api::ConfigurationRequest const &request)
         {
             auto known = std::ranges::find(knownCredentials_, authorization);
             if (known == knownCredentials_.end())
@@ -446,10 +446,10 @@ namespace sct
                 owner_ = authorization; // Scenario shortcut: device claimed before power-up.
             }
 
-            cloud::ConfigurationResponse response{};
+            cloud::device_api::ConfigurationResponse response{};
             if (!claimed || authorization != owner_)
             {
-                response.kind = cloud::ResponseKind::awaitingClaim;
+                response.kind = cloud::device_api::ResponseKind::awaitingClaim;
                 response.pollSeconds = 5U;
                 response.flags = flags; // A correct server sends none; the device must not rely on it.
                 (void)response.claimCode.assign(
@@ -460,14 +460,14 @@ namespace sct
             response.flags = flags;
             if (request.knownRevision != revision)
             {
-                response.kind = cloud::ResponseKind::configured;
+                response.kind = cloud::device_api::ResponseKind::configured;
                 response.revision = revision;
                 response.preferences = settings;
             }
             return response;
         }
 
-        void configure(configuration::UserPreferences const &value)
+        void configure(configuration::settings::UserPreferences const &value)
         {
             settings = value;
             ++revision;
@@ -475,7 +475,7 @@ namespace sct
 
         static constexpr std::string_view CLAIM_CODE = "K7M2-Q9P";
 
-        configuration::UserPreferences settings{};
+        configuration::settings::UserPreferences settings{};
         std::uint32_t revision{1U};
         std::uint32_t lastKnownRevision{0U};
         std::string lastDeviceId{};
@@ -485,7 +485,7 @@ namespace sct
         bool claimed{false};
         bool online{true};
         bool corruptResponses{false};
-        configuration::rnd::FlagOverrides flags{};
+        configuration::rnd_flags::FlagOverrides flags{};
         std::string receivedLogs{};
         std::size_t logRequestCount{0U};
         bool acceptLogs{true};
@@ -496,7 +496,7 @@ namespace sct
             return index == 0U ? std::string{CLAIM_CODE} : "OTHER-" + std::to_string(10U + index);
         }
 
-        std::expected<void, Error> postLogs(cloud::interface::HttpsRequest const &request)
+        std::expected<void, Error> postLogs(cloud::device_api::interface::HttpsRequest const &request)
         {
             using namespace std::chrono_literals;
             ++logRequestCount;
@@ -545,7 +545,7 @@ namespace sct
                 return;
             }
 
-            const auto request = cloud::BinaryPayloadCodec::decodeRequest(body);
+            const auto request = cloud::device_api::BinaryPayloadCodec::decodeRequest(body);
             if (!request.has_value())
             {
                 listener_->onResponse({.status = 400U, .contentType = {}, .body = {}});
@@ -555,8 +555,8 @@ namespace sct
             lastKnownRevision = request->knownRevision;
 
             const auto response = answer(authorization, *request);
-            std::array<std::byte, cloud::BinaryPayloadCodec::MAX_RESPONSE_SIZE> buffer{};
-            const auto size = cloud::BinaryPayloadCodec::encodeResponse(response, buffer);
+            std::array<std::byte, cloud::device_api::BinaryPayloadCodec::MAX_RESPONSE_SIZE> buffer{};
+            const auto size = cloud::device_api::BinaryPayloadCodec::encodeResponse(response, buffer);
             if (!size.has_value())
             {
                 listener_->onFailure(Error::connectionFailed);
@@ -568,7 +568,7 @@ namespace sct
             }
             listener_->onResponse(
                 {.status = 200U,
-                 .contentType = cloud::BinaryPayloadCodec::CONTENT_TYPE,
+                 .contentType = cloud::device_api::BinaryPayloadCodec::CONTENT_TYPE,
                  .body = std::span{buffer}.first(*size)});
         }
 
@@ -576,7 +576,7 @@ namespace sct
         VirtualWiFi const &wifi_;
         std::vector<std::string> knownCredentials_{};
         std::string owner_{};
-        cloud::interface::HttpsListener *listener_{nullptr};
+        cloud::device_api::interface::HttpsListener *listener_{nullptr};
         std::uint64_t generation_{0U};
     };
 } // namespace sct

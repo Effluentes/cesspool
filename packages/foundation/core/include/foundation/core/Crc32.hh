@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <span>
 
-namespace foundation
+namespace foundation::core
 {
     // CRC-32 as defined by IEEE 802.3. Detects accidental damage, not manipulation.
     [[nodiscard]] constexpr std::uint32_t crc32(std::span<std::byte const> bytes) noexcept
@@ -26,4 +26,4 @@ namespace foundation
         }
         return ~crc;
     }
-} // namespace foundation
+} // namespace foundation::core

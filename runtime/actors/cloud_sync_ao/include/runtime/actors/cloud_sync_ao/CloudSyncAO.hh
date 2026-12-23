@@ -1,19 +1,19 @@
 #pragma once
 
-#include <cloud/configuration_sync/Authorization.hh>
-#include <cloud/configuration_sync/Endpoint.hh>
-#include <cloud/configuration_sync/Messages.hh>
-#include <cloud/configuration_sync/interface/HttpsClient.hh>
-#include <cloud/configuration_sync/interface/PayloadCodec.hh>
+#include <cloud/device_api/Authorization.hh>
+#include <cloud/device_api/Endpoint.hh>
+#include <cloud/device_api/Messages.hh>
+#include <cloud/device_api/interface/HttpsClient.hh>
+#include <cloud/device_api/interface/PayloadCodec.hh>
 #include <configuration/rnd_flags/DeviceFlags.hh>
-#include <connectivity/backoff/ExponentialBackoff.hh>
+#include <foundation/core/ExponentialBackoff.hh>
 #include <observability/logs/LogUploadQueue.hh>
 #include <observability/logs/Logger.hh>
 #include <observability/logs/Scopes.hh>
 #include <observability/logs/interface/LogSource.hh>
-#include <runtime/actors/common/Events.hh>
-#include <runtime/actors/common/ProgressSignal.hh>
-#include <runtime/actors/common/Signals.hh>
+#include <runtime/actors/messaging/Events.hh>
+#include <runtime/actors/messaging/ProgressSignal.hh>
+#include <runtime/actors/messaging/Signals.hh>
 #include <security/entropy/interface/EntropySource.hh>
 
 #include <atomic>
@@ -34,15 +34,15 @@ namespace runtime::actors
     // as applied after SystemAO confirms persistence with CONFIG_LOADED_SIG.
     // R&D flags from the server are applied here and never stored. While log_upload is on, logs
     // are sent between two polls.
-    class CloudSyncAO final : public QP::QActive, public cloud::interface::HttpsListener
+    class CloudSyncAO final : public QP::QActive, public cloud::device_api::interface::HttpsListener
     {
     public:
         CloudSyncAO(
-            cloud::interface::HttpsClient &https,
-            cloud::interface::PayloadCodec const &codec,
-            security::interface::EntropySource &entropy,
-            cloud::DeviceId const &deviceId,
-            configuration::ServerUrl const &defaultServerUrl,
+            cloud::device_api::interface::HttpsClient &https,
+            cloud::device_api::interface::PayloadCodec const &codec,
+            security::entropy::interface::EntropySource &entropy,
+            device::identity::DeviceId const &deviceId,
+            configuration::settings::ServerUrl const &defaultServerUrl,
             observability::logs::LogEmitter logEmitter = {},
             observability::logs::interface::LogSource *logSource = nullptr) noexcept;
 
@@ -51,8 +51,8 @@ namespace runtime::actors
         CloudSyncAO(CloudSyncAO &&) = delete;
         CloudSyncAO &operator=(CloudSyncAO &&) = delete;
 
-        void onResponse(cloud::interface::HttpsResponse const &response) noexcept override;
-        void onFailure(cloud::interface::HttpsError error) noexcept override;
+        void onResponse(cloud::device_api::interface::HttpsResponse const &response) noexcept override;
+        void onFailure(cloud::device_api::interface::HttpsError error) noexcept override;
 
         void startProgress(ProgressSignal::Callback callback) noexcept { progress_.start(callback); }
 
@@ -83,36 +83,36 @@ namespace runtime::actors
             std::span<std::string_view const> accept,
             std::span<std::byte const> body) noexcept;
         [[nodiscard]] bool sendRequest() noexcept;
-        void synchronizeFlags(configuration::rnd::FlagOverrides const &overrides) noexcept;
+        void synchronizeFlags(configuration::rnd_flags::FlagOverrides const &overrides) noexcept;
         void applyFlags() noexcept;
-        void applyResponse(cloud::ConfigurationResponse const &response) noexcept;
-        void confirmRevision(configuration::UserPreferences const &persisted) noexcept;
+        void applyResponse(cloud::device_api::ConfigurationResponse const &response) noexcept;
+        void confirmRevision(configuration::settings::UserPreferences const &persisted) noexcept;
         void armPollTimer() noexcept;
         QP::QState retryLater() noexcept;
 
-        cloud::interface::HttpsClient &https_;
-        cloud::interface::PayloadCodec const &codec_;
-        security::interface::EntropySource &entropy_;
+        cloud::device_api::interface::HttpsClient &https_;
+        cloud::device_api::interface::PayloadCodec const &codec_;
+        security::entropy::interface::EntropySource &entropy_;
         observability::logs::LogEmitter logEmitter_;
         observability::logs::Logger logger_;
         QP::QTimeEvt requestTimer_;
         QP::QTimeEvt pollTimer_;
         QP::QTimeEvt flagTimer_;
         ProgressSignal progress_{*this};
-        connectivity::ExponentialBackoff backoffPolicy_;
+        foundation::core::ExponentialBackoff backoffPolicy_;
 
-        configuration::ServerUrl defaultServerUrl_;
-        cloud::EndpointUrl endpoint_{};
-        cloud::EndpointUrl logsEndpoint_{};
-        configuration::DeviceCredential credential_{};
-        cloud::ConfigurationRequest request_{};
-        configuration::UserPreferences pendingPreferences_{};
+        configuration::settings::ServerUrl defaultServerUrl_;
+        cloud::device_api::EndpointUrl endpoint_{};
+        cloud::device_api::EndpointUrl logsEndpoint_{};
+        device::identity::DeviceCredential credential_{};
+        cloud::device_api::ConfigurationRequest request_{};
+        configuration::settings::UserPreferences pendingPreferences_{};
         std::uint32_t pendingRevision_{0U};
         std::chrono::milliseconds waitRemaining_{0};
         // Read by the network task to interpret the response.
         std::atomic<RequestKind> requestKind_{RequestKind::configuration};
 
-        configuration::rnd::DeviceFlags flags_{};
+        configuration::rnd_flags::DeviceFlags flags_{};
         observability::logs::LogUploadQueue<LOG_BATCH_SIZE> logUpload_;
         bool linkUp_{false};
         bool deviceConfigured_{false};

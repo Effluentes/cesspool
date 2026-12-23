@@ -4,7 +4,7 @@
 #include <expected>
 #include <span>
 
-namespace human_machine_interface::interface
+namespace human_machine_interface::display::interface
 {
     enum class DisplayError : std::uint8_t
     {
@@ -50,4 +50,4 @@ namespace human_machine_interface::interface
             DisplayContent const &content,
             std::uint8_t selectedItem = 0U) = 0;
     };
-} // namespace human_machine_interface::interface
+} // namespace human_machine_interface::display::interface

@@ -1,6 +1,7 @@
 # Applied only to options missing from sdkconfig. After changing this file, move the generated
 # sdkconfig away and build again.
-CONFIG_IDF_TARGET="esp32"
+# NodeMCU ESP-C3-32S-Kit. Options of a single chip are in sdkconfig.defaults.<chip>.
+CONFIG_IDF_TARGET="esp32c3"
 
 # Flash layout (partitions.csv)
 CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
@@ -10,7 +11,6 @@ CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 # Bluetooth LE peripheral for first configuration (ADR-009)
 CONFIG_BT_ENABLED=y
 CONFIG_BT_NIMBLE_ENABLED=y
-CONFIG_BTDM_CTRL_MODE_BLE_ONLY=y
 CONFIG_BT_NIMBLE_ROLE_CENTRAL=n
 CONFIG_BT_NIMBLE_ROLE_OBSERVER=n
 CONFIG_BT_NIMBLE_MAX_CONNECTIONS=1

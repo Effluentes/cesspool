@@ -15,21 +15,21 @@
 
 namespace
 {
-    using configuration::Configuration;
-    using configuration::HomeScreen;
-    using configuration::Language;
-    using configuration::ScreensaverScreen;
-    using configuration::interface::ConfigReaderError;
-    using configuration::interface::ConfigWriterError;
-    using human_machine_interface::interface::DisplayContent;
-    using human_machine_interface::interface::DisplayScreen;
-    using human_machine_interface::interface::InputEvent;
+    using configuration::settings::Configuration;
+    using configuration::settings::HomeScreen;
+    using configuration::settings::Language;
+    using configuration::settings::ScreensaverScreen;
+    using configuration::settings::interface::ConfigReaderError;
+    using configuration::settings::interface::ConfigWriterError;
+    using human_machine_interface::display::interface::DisplayContent;
+    using human_machine_interface::display::interface::DisplayScreen;
+    using human_machine_interface::input::interface::InputEvent;
     using runtime::actors::PreferencesEvt;
     using runtime::actors::FaultRaisedEvt;
     using runtime::actors::FaultSeverity;
     using runtime::actors::Signals;
 
-    class DisplayMock final : public human_machine_interface::interface::Display
+    class DisplayMock final : public human_machine_interface::display::interface::Display
     {
     public:
         void showScreen(
@@ -47,15 +47,15 @@ namespace
         std::size_t renderCount{0U};
     };
 
-    class InputMock final : public human_machine_interface::interface::InputDevice
+    class InputMock final : public human_machine_interface::input::interface::InputDevice
     {
     public:
-        void setListener(human_machine_interface::interface::InputListener &listener) noexcept override
+        void setListener(human_machine_interface::input::interface::InputListener &listener) noexcept override
         {
             listener_ = &listener;
         }
 
-        std::expected<void, human_machine_interface::interface::InputError> start() noexcept override
+        std::expected<void, human_machine_interface::input::interface::InputError> start() noexcept override
         {
             return {};
         }
@@ -67,10 +67,10 @@ namespace
         }
 
     private:
-        human_machine_interface::interface::InputListener *listener_{nullptr};
+        human_machine_interface::input::interface::InputListener *listener_{nullptr};
     };
 
-    class ConfigurationStoreMock final : public configuration::interface::ConfigurationStore
+    class ConfigurationStoreMock final : public configuration::settings::interface::ConfigurationStore
     {
     public:
         std::expected<Configuration, ConfigReaderError> readConfiguration() override
@@ -98,7 +98,7 @@ namespace
             Configuration const &configuration) override
         {
             ++writeCount;
-            if (!configuration::isValid(configuration))
+            if (!configuration::settings::isValid(configuration))
             {
                 return std::unexpected(ConfigWriterError::invalidArgument);
             }
@@ -147,7 +147,7 @@ namespace
         ObserverAO() : QP::QActive(Q_STATE_CAST(&QP::QHsm::top)) {}
     };
 
-    class SystemRestartMock final : public device::interface::SystemRestart
+    class SystemRestartMock final : public device::restart::interface::SystemRestart
     {
     public:
         void restart() noexcept override
@@ -158,7 +158,7 @@ namespace
         std::size_t callCount{0U};
     };
 
-    class EntropyMock final : public security::interface::EntropySource
+    class EntropyMock final : public security::entropy::interface::EntropySource
     {
     public:
         std::uint32_t next() noexcept override
@@ -543,7 +543,7 @@ TEST_CASE("Operational stability for 10s resets retry counter", "[system_ao][rec
     REQUIRE(fixture.restartMock.callCount == 0U);
 }
 
-TEST_CASE("DisplayAO firstConfiguration cannot be escaped via BACK or HOME", "[display_ao][first_config]")
+TEST_CASE("DisplayAO firstConfiguration cannot be escaped with the buttons", "[display_ao][first_config]")
 {
     ConfigurationStoreMock store;
     store.enqueueRead(std::unexpected(ConfigReaderError::configurationNotFound));
@@ -553,7 +553,7 @@ TEST_CASE("DisplayAO firstConfiguration cannot be escaped via BACK or HOME", "[d
     REQUIRE(fixture.display.screen == DisplayScreen::firstConfiguration);
 
     fixture.input.press(InputEvent::back);
-    fixture.input.press(InputEvent::home);
+    fixture.input.press(InputEvent::select);
     fixture.drainDisplayQueue();
 
     REQUIRE(fixture.display.screen == DisplayScreen::firstConfiguration);
@@ -668,8 +668,26 @@ TEST_CASE("Settings are changed with the knob and stored", "[display_ao][input][
     REQUIRE(fixture.display.screen == DisplayScreen::settings);
     REQUIRE(fixture.display.title == "USTAWIENIA");
     REQUIRE(store.storedConfiguration()->preferences.language == Language::polish);
-    press(InputEvent::home);
+    press(InputEvent::back);
     REQUIRE(fixture.display.screen == DisplayScreen::mainMenu);
+}
+
+TEST_CASE("BACK in the main menu returns to the home screen", "[display_ao][input]")
+{
+    ConfigurationStoreMock store;
+    store.enqueueRead(validConfiguration(HomeScreen::tankLevel));
+    Fixture fixture{store};
+    fixture.advanceStartupLoad();
+    fixture.tick(3000U);
+    fixture.drainDisplayQueue();
+    REQUIRE(fixture.display.screen == DisplayScreen::tankLevel);
+
+    fixture.input.press(InputEvent::back);
+    fixture.drainDisplayQueue();
+    REQUIRE(fixture.display.screen == DisplayScreen::mainMenu);
+    fixture.input.press(InputEvent::back);
+    fixture.drainDisplayQueue();
+    REQUIRE(fixture.display.screen == DisplayScreen::tankLevel);
 }
 
 TEST_CASE("A fast knob cannot overflow the display queue", "[display_ao][input][robustness]")

@@ -3,8 +3,8 @@
 > Synced: `2026-12-23` (see [ADR-006](../adr/adr_006_atomic_nvs_blob_and_fixed_string.md) and [ADR-012](../adr/adr_012_zero_trust_identity_and_user_server.md)).
 
 Files:
-- Domain & codec: `packages/configuration/configuration/include/configuration/configuration/` (`Configuration.hh`, `ConfigurationCodec.hh`, `interface/ConfigReader.hh`, `interface/ConfigWriter.hh`, `interface/ConfigurationStore.hh`)
-- ESP32 NVS adapter: `platforms/esp32/configuration/configuration/src/ConfigurationStore/ConfigurationStore.cc`
+- Domain & codec: `packages/configuration/settings/include/configuration/settings/` (`Configuration.hh`, `ConfigurationCodec.hh`, `interface/ConfigReader.hh`, `interface/ConfigWriter.hh`, `interface/ConfigurationStore.hh`)
+- ESP32 NVS adapter: `platforms/esp32/configuration/configuration_store/src/ConfigurationStore.cc`
 
 ## NVS v6 Schema (Zero-Heap Atomic Blob + Compile-Time Verified CRC32)
 - **Namespace:** `"config"`
@@ -17,7 +17,7 @@ Files:
   - `homeScreen` (`uint8_t`: `0=mainMenu` (default), `1=sensors`, `2=tankLevel`)
   - `ssidLength` (`<= 32`), `passwordLength` (`<= 64`), `serverUrlLength` (`<= 128`)
   - `ssid[32]`, `password[64]`, `serverUrl[128]`, `deviceCredential[32]`
-  - `crc32` (IEEE 802.3 CRC-32 over `payload`; `foundation::crc32`, checked against the reference value in a unit test)
+  - `crc32` (IEEE 802.3 CRC-32 over `payload`; `foundation::core::crc32`, checked against the reference value in a unit test)
 
 > **Migration:** a valid v5 record (112 bytes) is accepted on read and saved as v6 on the next write.
 >
@@ -25,7 +25,7 @@ Files:
 
 ## Error Handling
 - **Write (`writeConfiguration`):**
-  - Invalid enum values (`!configuration::isValid(...)`) → `ConfigWriterError::invalidArgument`.
+  - Invalid enum values (`!configuration::settings::isValid(...)`) → `ConfigWriterError::invalidArgument`.
   - NVS open/write/commit failure → `ConfigWriterError::storageError`.
 - **Read (`readConfiguration`):**
   - Missing namespace or `"cfg_blob"` key → `ConfigReaderError::configurationNotFound` (`SystemAO` → `firstConfiguration`).

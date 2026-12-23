@@ -2,11 +2,11 @@ cesspool_add_tests(
   TelemetryTests
   LEVEL sct
   SOURCES TelemetryTests.cc ../first_configuration/src/QpHostHooks.cc
-  LIBRARIES composite_root::telemetry_app)
+  LIBRARIES application::telemetry_app monitoring::bench)
 target_include_directories(TelemetryTests PRIVATE ../first_configuration/include)
 
 add_executable(telemetry_queues EXCLUDE_FROM_ALL QueueComparison.cc ../first_configuration/src/QpHostHooks.cc)
-target_link_libraries(telemetry_queues PRIVATE composite_root::telemetry_app foundation::core cesspool::warnings)
+target_link_libraries(telemetry_queues PRIVATE application::telemetry_app foundation::core cesspool::warnings)
 
 if(TARGET master_linux)
   add_dependencies(TelemetryTests master_linux)

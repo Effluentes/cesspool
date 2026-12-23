@@ -10,7 +10,7 @@ namespace esp32::connectivity
 {
     namespace
     {
-        using ::connectivity::interface::WiFiDisconnectReason;
+        using ::connectivity::wifi::interface::WiFiDisconnectReason;
 
         // A disconnect event that has not arrived by now is not coming.
         constexpr std::int64_t DISCONNECT_GRACE_US = 3'000'000;
@@ -53,7 +53,7 @@ namespace esp32::connectivity
         }
     } // namespace
 
-    void WiFiStation::setListener(::connectivity::interface::WiFiListener &listener) noexcept
+    void WiFiStation::setListener(::connectivity::wifi::interface::WiFiListener &listener) noexcept
     {
         listener_ = &listener;
     }

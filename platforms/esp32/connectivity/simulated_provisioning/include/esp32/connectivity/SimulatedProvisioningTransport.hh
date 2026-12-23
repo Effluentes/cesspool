@@ -17,10 +17,10 @@ namespace esp32::connectivity
     // it must never run on a real device.
     //
     // Threads: ProvisioningAO calls the port; the phone acts on the esp_timer task.
-    class SimulatedProvisioningTransport final : public ::connectivity::interface::ProvisioningTransport
+    class SimulatedProvisioningTransport final : public ::connectivity::provisioning::interface::ProvisioningTransport
     {
     public:
-        using Error = ::connectivity::interface::ProvisioningTransportError;
+        using Error = ::connectivity::provisioning::interface::ProvisioningTransportError;
 
         explicit SimulatedProvisioningTransport(::observability::logs::LogEmitter logEmitter = {}) noexcept;
 
@@ -28,7 +28,7 @@ namespace esp32::connectivity
         SimulatedProvisioningTransport &operator=(SimulatedProvisioningTransport const &) = delete;
 
         void setListener(
-            ::connectivity::interface::ProvisioningTransportListener &listener) noexcept override;
+            ::connectivity::provisioning::interface::ProvisioningTransportListener &listener) noexcept override;
         [[nodiscard]] std::expected<void, Error> start(
             ::connectivity::provisioning::PairingPasskey passkey) noexcept override;
         void stop() noexcept override;
@@ -48,7 +48,7 @@ namespace esp32::connectivity
         void sendCommand() noexcept;
 
         ::observability::logs::Logger logger_;
-        ::connectivity::interface::ProvisioningTransportListener *listener_{nullptr};
+        ::connectivity::provisioning::interface::ProvisioningTransportListener *listener_{nullptr};
         esp_timer_handle_t timer_{nullptr};
         std::atomic<PhoneAction> nextAction_{PhoneAction::none};
         std::uint8_t requestId_{0U}; // Timer task only.

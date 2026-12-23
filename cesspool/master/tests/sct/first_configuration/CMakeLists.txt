@@ -5,7 +5,7 @@
 add_library(first_configuration_world INTERFACE)
 target_sources(first_configuration_world INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/src/QpHostHooks.cc")
 target_include_directories(first_configuration_world INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/include")
-target_link_libraries(first_configuration_world INTERFACE composite_root::app)
+target_link_libraries(first_configuration_world INTERFACE application::app)
 
 cesspool_add_tests(
   FirstConfigurationTests

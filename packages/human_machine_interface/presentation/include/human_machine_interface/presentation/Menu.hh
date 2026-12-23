@@ -1,6 +1,6 @@
 #pragma once
 
-#include <configuration/configuration/Configuration.hh>
+#include <configuration/settings/Configuration.hh>
 #include <human_machine_interface/display/interface/Display.hh>
 
 #include <cstdint>
@@ -49,11 +49,11 @@ namespace human_machine_interface::presentation
     }
 
     // Entries of a menu screen; zero for a screen without a menu.
-    [[nodiscard]] std::uint8_t menuItemCount(interface::DisplayScreen screen) noexcept;
+    [[nodiscard]] std::uint8_t menuItemCount(display::interface::DisplayScreen screen) noexcept;
 
     // Empty when the screensaver is switched off.
-    [[nodiscard]] std::optional<interface::DisplayScreen> screensaverTarget(
-        configuration::ScreensaverScreen screen) noexcept;
+    [[nodiscard]] std::optional<display::interface::DisplayScreen> screensaverTarget(
+        configuration::settings::ScreensaverScreen screen) noexcept;
 
-    [[nodiscard]] interface::DisplayScreen toDisplayScreen(configuration::HomeScreen screen) noexcept;
+    [[nodiscard]] display::interface::DisplayScreen toDisplayScreen(configuration::settings::HomeScreen screen) noexcept;
 } // namespace human_machine_interface::presentation

@@ -4,7 +4,7 @@
 #include <expected>
 #include <string_view>
 
-namespace connectivity::interface
+namespace connectivity::wifi::interface
 {
     enum class WiFiError
     {

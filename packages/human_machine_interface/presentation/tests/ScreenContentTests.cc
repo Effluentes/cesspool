@@ -9,10 +9,10 @@
 
 namespace
 {
-    using configuration::Language;
+    using configuration::settings::Language;
     using connectivity::provisioning::ProvisioningError;
     using connectivity::provisioning::ProvisioningPhase;
-    using human_machine_interface::interface::DisplayScreen;
+    using human_machine_interface::display::interface::DisplayScreen;
     using namespace human_machine_interface::presentation;
 
     // The 6x10 font on a display 128 pixels wide.

@@ -1,2 +1,2 @@
-add_subdirectory(configuration)
 add_subdirectory(rnd_flags)
+add_subdirectory(settings)
